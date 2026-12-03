@@ -89,7 +89,7 @@ async function fixture() {
 }
 
 describe("migration invariants", () => {
-  live("backfills only ledger runs whose model calls can all be attributed to the stub", async () => {
+  live("leaves historical calls and charges unverified even when a stub credential exists", async () => {
     const client = await pool!.connect();
     try {
       await client.query("BEGIN");
@@ -112,12 +112,19 @@ describe("migration invariants", () => {
           ('foreign-org', 'company', 'ai', 'charge', 'ai_call', 'stub');
       `);
       await client.query(readFileSync(path.join(drizzleDir, "0025_simulated_finance.sql"), "utf8"));
+      const { rows: calls } = await client.query("SELECT run_id, simulated FROM ai_calls ORDER BY run_id");
+      expect(calls).toEqual([
+        { run_id: "ambiguous", simulated: null },
+        { run_id: "mixed", simulated: null },
+        { run_id: "mixed", simulated: null },
+        { run_id: "stub", simulated: null },
+      ]);
       const { rows } = await client.query("SELECT organization_id, ref_id, simulated FROM budget_ledger ORDER BY organization_id, ref_id");
       expect(rows).toEqual([
         { organization_id: "foreign-org", ref_id: "stub", simulated: null },
         { organization_id: "org", ref_id: "ambiguous", simulated: null },
         { organization_id: "org", ref_id: "mixed", simulated: null },
-        { organization_id: "org", ref_id: "stub", simulated: true },
+        { organization_id: "org", ref_id: "stub", simulated: null },
       ]);
     } finally {
       await client.query("ROLLBACK");
