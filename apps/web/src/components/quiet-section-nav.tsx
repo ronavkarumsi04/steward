@@ -48,7 +48,12 @@ export function QuietSectionNav({ label, items, children }: { label: string; ite
       event.currentTarget.open = false;
       summary.current?.focus();
     }}>
-      <summary ref={summary}><span className="sr-only">{label}: </span>{items.find(([id]) => id === active)?.[1] ?? label}</summary>
+      <summary ref={summary}><span className="sr-only">{label}: </span><span className="q-depth-section-label">
+        <span>{items.find(([id]) => id === active)?.[1] ?? label}</span>
+        {/* Reserve the tallest wrapping label before Firefox restores history
+            scroll positions. Only the current label names the disclosure. */}
+        {items.map(([id, title]) => <span key={id} className="q-depth-section-measure" aria-hidden="true">{title}</span>)}
+      </span></summary>
       <nav aria-label={label}><ul>{items.map(([id, title]) => <li key={id}><a href={`#${id}`} aria-current={active === id ? "location" : undefined} onClick={(event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         setActive(id);
