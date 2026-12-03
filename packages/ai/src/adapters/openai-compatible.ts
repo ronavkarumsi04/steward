@@ -217,7 +217,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
-    const res = await doFetch(this.type, this.url("/chat/completions"), {
+    const url = this.url("/chat/completions");
+    const res = await doFetch(this.type, url, {
       method: "POST",
       headers: { ...this.headers, accept: "text/event-stream" },
       body: JSON.stringify(this.buildBody(req, true)),
@@ -228,7 +229,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     let id = genId("chatcmpl");
     let model = req.model;
     let finish = "stop";
-    let simulated = isSimulatedResponse(res);
+    let simulated = isSimulatedResponse(res, url);
     const calls = new Map<number, { id: string; name: string; args: string }>();
     for await (const { data } of sseLines(res)) {
       if (data === "[DONE]") break;
@@ -238,7 +239,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       } catch {
         continue;
       }
-      simulated ||= isSimulatedResponse(res, j);
+        simulated ||= isSimulatedResponse(res, url, j);
       if (j.id) id = String(j.id);
       if (j.model) model = String(j.model);
       if (j.usage) {

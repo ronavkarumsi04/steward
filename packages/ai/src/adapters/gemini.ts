@@ -217,9 +217,10 @@ export class GeminiAdapter implements ProviderAdapter {
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
-    const res = await doFetch(this.type, `${this.baseUrl}/models/${req.model}:streamGenerateContent?alt=sse`, { method: "POST", headers: await this.headers(), body: JSON.stringify(this.body(req)), signal: req.signal });
+    const url = `${this.baseUrl}/models/${req.model}:streamGenerateContent?alt=sse`;
+    const res = await doFetch(this.type, url, { method: "POST", headers: await this.headers(), body: JSON.stringify(this.body(req)), signal: req.signal });
     let text = "";
-    let simulated = isSimulatedResponse(res);
+    let simulated = isSimulatedResponse(res, url);
     let usage: Usage = { inputTokens: 0, outputTokens: 0 };
     const toolCalls: ToolCall[] = [];
     let finish = "STOP";
@@ -228,7 +229,7 @@ export class GeminiAdapter implements ProviderAdapter {
       let j: Record<string, unknown>;
       try {
         j = JSON.parse(data);
-        simulated ||= isSimulatedResponse(res, j);
+        simulated ||= isSimulatedResponse(res, url, j);
       } catch {
         continue;
       }

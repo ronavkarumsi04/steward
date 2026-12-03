@@ -144,9 +144,10 @@ export class AnthropicAdapter implements ProviderAdapter {
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
-    const res = await doFetch(this.type, `${this.baseUrl}/v1/messages`, { method: "POST", headers: { ...this.headers, accept: "text/event-stream" }, body: JSON.stringify(this.body(req, true)), signal: req.signal });
+    const url = `${this.baseUrl}/v1/messages`;
+    const res = await doFetch(this.type, url, { method: "POST", headers: { ...this.headers, accept: "text/event-stream" }, body: JSON.stringify(this.body(req, true)), signal: req.signal });
     let text = "";
-    let simulated = isSimulatedResponse(res);
+    let simulated = isSimulatedResponse(res, url);
     let usage: Usage = { inputTokens: 0, outputTokens: 0 };
     let id = genId("msg");
     let model = req.model;
@@ -158,7 +159,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       let j: Record<string, unknown>;
       try {
         j = JSON.parse(data);
-        simulated ||= isSimulatedResponse(res, j);
+        simulated ||= isSimulatedResponse(res, url, j);
       } catch {
         continue;
       }

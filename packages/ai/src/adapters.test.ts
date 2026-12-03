@@ -9,7 +9,7 @@ import { OpenAICompatibleAdapter, toOpenAIMessages } from "./adapters/openai-com
 import { OllamaAdapter } from "./adapters/ollama.js";
 import { GeminiAdapter, sanitizeSchema, toGeminiContents } from "./adapters/gemini.js";
 import { CohereAdapter } from "./adapters/cohere.js";
-import { normalizeHttpError } from "./http.js";
+import { fetchJsonWithSimulation, normalizeHttpError } from "./http.js";
 import { extractJson } from "./structured.js";
 import type { ChatMessage } from "./types.js";
 
@@ -23,16 +23,35 @@ const convo: ChatMessage[] = [
 describe("simulation provenance", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  const responseFrom = (url: string, response: Response) => Object.defineProperty(response, "url", { value: url });
+  const localResponse = (response: Response) => responseFrom("http://127.0.0.1:4599/v1", response);
+
+  it.each([
+    ["http://localhost:4599", "http://localhost:4599", true],
+    ["http://127.42.1.8:4599", "http://127.42.1.8:4599", true],
+    ["http://[::1]:4599", "http://[::1]:4599", true],
+    ["https://paid.example", "https://paid.example", false],
+    ["http://127.0.0.1.paid.example", "http://127.0.0.1.paid.example", false],
+    ["http://127.0.0.1:4599", "https://paid.example", false],
+    ["https://paid.example", "http://127.0.0.1:4599", false],
+  ])("checks destination before trusting either marker (%s → %s)", async (requestUrl, responseUrl, simulated) => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(responseFrom(responseUrl, Response.json({}, { headers: { "x-steward-simulated": "1" } })))
+      .mockResolvedValueOnce(responseFrom(responseUrl, Response.json({ steward_simulated: true }))));
+    expect((await fetchJsonWithSimulation("openai", requestUrl)).simulated).toBe(simulated);
+    expect((await fetchJsonWithSimulation("openai", requestUrl)).simulated).toBe(simulated);
+  });
+
   it.each(["openai", "lmstudio", "ollama", "vllm"])("uses the %s response marker instead of the endpoint", async (provider) => {
     const credential = { baseUrl: "http://127.0.0.1:4599/v1" };
     const adapter = provider === "ollama" ? new OllamaAdapter(credential) : new OpenAICompatibleAdapter(credential, provider);
     const req = { model: "gpt-5", messages: convo };
     const completion = { choices: [{ message: { content: "hello" } }] };
     const fetch = vi.fn()
-      .mockResolvedValueOnce(Response.json(completion, { headers: { "x-steward-simulated": "1" } }))
-      .mockResolvedValueOnce(Response.json(completion))
-      .mockResolvedValueOnce(Response.json({ data: [], steward_simulated: true }))
-      .mockResolvedValueOnce(new Response('data: {"steward_simulated":true}\n\ndata: [DONE]\n\n'));
+      .mockResolvedValueOnce(localResponse(Response.json(completion, { headers: { "x-steward-simulated": "1" } })))
+      .mockResolvedValueOnce(localResponse(Response.json(completion)))
+      .mockResolvedValueOnce(localResponse(Response.json({ data: [], steward_simulated: true })))
+      .mockResolvedValueOnce(localResponse(new Response('data: {"steward_simulated":true}\n\ndata: [DONE]\n\n')));
     vi.stubGlobal("fetch", fetch);
     expect((await adapter.chat(req)).simulated).toBe(true);
     expect((await adapter.chat(req)).simulated).toBe(false);
@@ -46,8 +65,8 @@ describe("simulation provenance", () => {
     const cred = { baseUrl: "http://127.0.0.1:4599", apiKey: "test" };
     const adapter = provider === "anthropic" ? new AnthropicAdapter(cred) : provider === "cohere" ? new CohereAdapter(cred) : new GeminiAdapter(cred);
     vi.stubGlobal("fetch", vi.fn()
-      .mockResolvedValueOnce(Response.json({}, { headers: { "x-steward-simulated": "1" } }))
-      .mockResolvedValueOnce(Response.json({})));
+      .mockResolvedValueOnce(localResponse(Response.json({}, { headers: { "x-steward-simulated": "1" } })))
+      .mockResolvedValueOnce(localResponse(Response.json({}))));
     const req = { model: "test", messages: [] };
     expect((await adapter.chat(req)).simulated).toBe(true);
     expect((await adapter.chat(req)).simulated).toBe(false);

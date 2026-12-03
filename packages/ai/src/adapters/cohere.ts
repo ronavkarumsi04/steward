@@ -109,9 +109,10 @@ export class CohereAdapter implements ProviderAdapter {
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
-    const res = await doFetch(this.type, `${this.baseUrl}/v2/chat`, { method: "POST", headers: { ...this.headers, accept: "text/event-stream" }, body: JSON.stringify(this.body(req, true)), signal: req.signal });
+    const url = `${this.baseUrl}/v2/chat`;
+    const res = await doFetch(this.type, url, { method: "POST", headers: { ...this.headers, accept: "text/event-stream" }, body: JSON.stringify(this.body(req, true)), signal: req.signal });
     let text = "";
-    let simulated = isSimulatedResponse(res);
+    let simulated = isSimulatedResponse(res, url);
     let usage: Usage = { inputTokens: 0, outputTokens: 0 };
     const calls = new Map<number, { id: string; name: string; args: string }>();
     const toolCalls: ToolCall[] = [];
@@ -121,7 +122,7 @@ export class CohereAdapter implements ProviderAdapter {
       let j: Record<string, unknown>;
       try {
         j = JSON.parse(data);
-        simulated ||= isSimulatedResponse(res, j);
+        simulated ||= isSimulatedResponse(res, url, j);
       } catch {
         continue;
       }
