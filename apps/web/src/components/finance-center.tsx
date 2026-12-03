@@ -3,6 +3,7 @@ import { t as tr, tf, type Locale, type MessageKey } from "@/lib/i18n";
 import type { Budget, BudgetLedgerEntry, SpendBreakdown, UsageRow } from "@/lib/types";
 import { splitUsage } from "@/lib/finance-usage";
 import { Ago, Card, Empty, PageHeader, Pill, Stat, usd } from "./ui";
+import { SpendAmount } from "./spend-amount";
 
 const LABEL_KEY: Record<string, MessageKey> = { ai: "budgetCategory.aiLong", infra: "budgetCategory.infraLong", ads: "budgetCategory.adsLong", messaging: "budgetCategory.messagingLong", payments: "budgetCategory.paymentsLong", total: "budgetCategory.totalLong" };
 
@@ -14,34 +15,6 @@ function usagePct(b: Budget) {
 function refHref(companyId: string, row: BudgetLedgerEntry): string | null {
   if (row.refType === "ai_call" && row.refId) return `/app/c/${companyId}/runs/${row.refId}`;
   return null;
-}
-
-function combineSpend(rows: { cost: number; spendBreakdown?: SpendBreakdown }[]): SpendBreakdown {
-  const combined: SpendBreakdown = { realUsd: null, simulatedUsd: null, unverifiedUsd: null };
-  for (const { cost, spendBreakdown } of rows) {
-    const portions = spendBreakdown ?? { realUsd: null, simulatedUsd: null, unverifiedUsd: cost || null };
-    for (const key of ["realUsd", "simulatedUsd", "unverifiedUsd"] as const) {
-      if (portions[key] != null) combined[key] = (combined[key] ?? 0) + portions[key];
-    }
-  }
-  return combined;
-}
-
-function spendAmount(value: string, breakdown: SpendBreakdown, t: (key: MessageKey) => string) {
-  if (!breakdown.simulatedUsd && !breakdown.unverifiedUsd) return value;
-  const portions = [
-    { cost: breakdown.realUsd, label: t("finance.realSpend") },
-    { cost: breakdown.simulatedUsd || null, label: t("finance.simulatedSpend") },
-    { cost: breakdown.unverifiedUsd || null, label: t("finance.unverifiedSpend") },
-  ].filter(({ cost }) => cost != null);
-  return (
-    <span className="q-finance-amount">
-      <span>{value}</span>
-      {portions.map(({ cost, label }) => (
-        <span key={label} className="q-finance-provenance">{portions.length > 1 && <span>{usd(cost)} </span>}{label}</span>
-      ))}
-    </span>
-  );
 }
 
 export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "en", quiet = false }: { companyId: string; budgets: Budget[]; ledger: BudgetLedgerEntry[]; aiUsage: UsageRow[]; locale?: Locale; quiet?: boolean }) {
@@ -59,7 +32,7 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
   const monthlyAvailable = !!total || categoryRows.length > 0;
   const amount = (value: Parameters<typeof usd>[0], available = true) => quiet && (!available || value == null || value === "" || !Number.isFinite(Number(value))) ? t("quiet.notAvailable") : usd(value);
   const spend = (value: number, rows: { cost: number; spendBreakdown?: SpendBreakdown }[], available = true) =>
-    quiet && available ? spendAmount(amount(value), combineSpend(rows), t) : amount(value, available);
+    quiet && available ? <SpendAmount value={amount(value)} rows={rows} locale={locale} /> : amount(value, available);
 
   return (
     <div className="space-y-5">
@@ -160,7 +133,9 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
                 <div key={`${row.provider}:${row.model}`} className="nb-panel-flat p-3 text-sm">
                   <div className={`flex items-start justify-between gap-3${quiet ? " q-finance-model-row" : ""}`}>
                     <div className="min-w-0"><div className={`truncate font-medium${quiet ? " q-finance-model-id" : ""}`}>{row.model}</div><div className="text-xs text-muted">{row.provider}</div></div>
-                    <div className="tnum font-medium">{spend(row.costUsd, [{ cost: row.costUsd, spendBreakdown: row.spendBreakdown }])}</div>
+                    <div className="tnum font-medium">{quiet
+                      ? <SpendAmount value={amount(row.costUsd)} rows={[{ cost: row.costUsd, spendBreakdown: row.spendBreakdown }]} locale={locale} showZeroSimulated />
+                      : usd(row.costUsd)}</div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                     <span>{row.calls === 1 ? t("finance.callOne") : f("finance.calls", { n: row.calls })}</span><span>{f("finance.in", { n: row.inputTokens.toLocaleString() })}</span><span>{f("finance.out", { n: row.outputTokens.toLocaleString() })}</span><span className={row.errors ? "text-danger" : ""}>{f("finance.errorMany", { n: row.errors })}</span>
