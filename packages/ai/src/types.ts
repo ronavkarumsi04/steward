@@ -63,6 +63,7 @@ export interface ChatResponse {
   toolCalls: ToolCall[];
   finishReason: "stop" | "tool_calls" | "length" | "content_filter" | "error" | "other";
   usage: Usage;
+  simulated?: boolean;
   raw?: unknown;
 }
 
@@ -87,6 +88,7 @@ export interface EmbedResponse {
   usage: Usage;
   model: string;
   provider: string;
+  simulated?: boolean;
 }
 
 export type ProviderErrorCode =
@@ -112,6 +114,7 @@ export class ProviderError extends Error {
     public readonly status?: number,
     public readonly retryAfterMs?: number,
     public readonly raw?: unknown,
+    public readonly simulated = false,
   ) {
     super(message);
     this.name = "ProviderError";
@@ -126,10 +129,12 @@ export interface ProviderCredential {
   config?: Record<string, unknown>;
 }
 
+export type DiscoveredModel = ModelInfo & { simulated?: boolean };
+
 export interface ProviderAdapter {
   readonly type: string;
   readonly info: ProviderTypeInfo;
-  listModels(): Promise<ModelInfo[]>;
+  listModels(): Promise<DiscoveredModel[]>;
   chat(req: ChatRequest): Promise<ChatResponse>;
   stream(req: ChatRequest): AsyncIterable<ChatEvent>;
   embed?(req: EmbedRequest): Promise<EmbedResponse>;

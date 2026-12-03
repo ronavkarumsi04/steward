@@ -1,12 +1,13 @@
 import type { ModelInfo, ProviderTypeInfo } from "@steward/schema";
 import { providerTypeMap, seedModelsFor } from "../catalog.js";
-import { doFetch, fetchJson, genId, safeJsonParse, sseLines } from "../http.js";
+import { doFetch, fetchJsonWithSimulation, isSimulatedResponse, genId, safeJsonParse, sseLines } from "../http.js";
 import {
   ProviderError,
   type ChatEvent,
   type ChatMessage,
   type ChatRequest,
   type ChatResponse,
+  type DiscoveredModel,
   type ProviderAdapter,
   type ProviderCredential,
   type ToolCall,
@@ -69,9 +70,9 @@ export class AnthropicAdapter implements ProviderAdapter {
     this.headers = { "content-type": "application/json", "x-api-key": cred.apiKey, "anthropic-version": VERSION, ...(cred.headers ?? {}) };
   }
 
-  async listModels(): Promise<ModelInfo[]> {
+  async listModels(): Promise<DiscoveredModel[]> {
     const seeds = seedModelsFor(this.type);
-    const j = await fetchJson<{ data?: Array<{ id: string; display_name?: string }> }>(this.type, `${this.baseUrl}/v1/models?limit=100`, { headers: this.headers, timeoutMs: 20_000 });
+    const { body: j, simulated } = await fetchJsonWithSimulation<{ data?: Array<{ id: string; display_name?: string }> }>(this.type, `${this.baseUrl}/v1/models?limit=100`, { headers: this.headers, timeoutMs: 20_000 });
     const live = (j.data ?? []).map((m) => seeds.find((s) => s.id === m.id) ?? ({
       id: m.id,
       provider: this.type,
@@ -82,7 +83,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       capabilities: { contextWindow: 200_000, maxOutputTokens: 8_192, inputModalities: ["text", "image"], outputModalities: ["text"], tools: true, structuredOutput: true, reasoning: /-4|3-7/.test(m.id), streaming: true, vision: true },
     } satisfies ModelInfo));
     const ids = new Set(live.map((m) => m.id));
-    return [...live, ...seeds.filter((s) => !ids.has(s.id))];
+    return [...live.map((model) => ({ ...model, simulated })), ...seeds.filter((s) => !ids.has(s.id))];
   }
 
   private body(req: ChatRequest, stream: boolean): Record<string, unknown> {
@@ -138,13 +139,14 @@ export class AnthropicAdapter implements ProviderAdapter {
   }
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
-    const j = await fetchJson<Record<string, unknown>>(this.type, `${this.baseUrl}/v1/messages`, { method: "POST", headers: this.headers, body: JSON.stringify(this.body(req, false)), signal: req.signal });
-    return this.toResponse(j, req);
+    const { body: j, simulated } = await fetchJsonWithSimulation<Record<string, unknown>>(this.type, `${this.baseUrl}/v1/messages`, { method: "POST", headers: this.headers, body: JSON.stringify(this.body(req, false)), signal: req.signal });
+    return { ...this.toResponse(j, req), simulated };
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
     const res = await doFetch(this.type, `${this.baseUrl}/v1/messages`, { method: "POST", headers: { ...this.headers, accept: "text/event-stream" }, body: JSON.stringify(this.body(req, true)), signal: req.signal });
     let text = "";
+    let simulated = isSimulatedResponse(res);
     let usage: Usage = { inputTokens: 0, outputTokens: 0 };
     let id = genId("msg");
     let model = req.model;
@@ -156,6 +158,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       let j: Record<string, unknown>;
       try {
         j = JSON.parse(data);
+        simulated ||= isSimulatedResponse(res, j);
       } catch {
         continue;
       }
@@ -207,7 +210,7 @@ export class AnthropicAdapter implements ProviderAdapter {
       }
     }
     if (structured) text = structured;
-    yield { type: "done", response: { id, model, provider: this.type, text, toolCalls, finishReason: toolCalls.length ? "tool_calls" : stop === "max_tokens" ? "length" : "stop", usage } };
+    yield { type: "done", response: { id, model, provider: this.type, text, toolCalls, finishReason: toolCalls.length ? "tool_calls" : stop === "max_tokens" ? "length" : "stop", usage, simulated } };
   }
 
   async testConnection() {

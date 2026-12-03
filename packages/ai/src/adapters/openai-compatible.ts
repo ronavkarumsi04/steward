@@ -1,12 +1,13 @@
 import type { ModelInfo, ProviderTypeInfo } from "@steward/schema";
 import { providerTypeMap, seedModelsFor } from "../catalog.js";
-import { doFetch, fetchJson, genId, safeJsonParse, sseLines } from "../http.js";
+import { doFetch, fetchJsonWithSimulation, genId, isSimulatedResponse, safeJsonParse, sseLines } from "../http.js";
 import {
   ProviderError,
   type ChatEvent,
   type ChatMessage,
   type ChatRequest,
   type ChatResponse,
+  type DiscoveredModel,
   type EmbedRequest,
   type EmbedResponse,
   type ProviderAdapter,
@@ -105,7 +106,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     return `${this.baseUrl}${path}`;
   }
 
-  async listModels(): Promise<ModelInfo[]> {
+  async listModels(): Promise<DiscoveredModel[]> {
     const seeds = seedModelsFor(this.type);
     if (this.type === "azure_openai") {
       const deployment = String(this.cred.config?.deployment ?? "");
@@ -113,8 +114,8 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
     if (this.type === "perplexity") return seeds;
     try {
-      const j = await fetchJson<{ data?: Array<Record<string, unknown>> }>(this.type, this.url("/models"), { headers: this.headers, timeoutMs: 20_000 });
-      const live = (j.data ?? []).map((m) => this.modelFromList(m, seeds));
+      const { body, simulated } = await fetchJsonWithSimulation<{ data?: Array<Record<string, unknown>> }>(this.type, this.url("/models"), { headers: this.headers, timeoutMs: 20_000 });
+      const live = (body.data ?? []).map((m) => ({ ...this.modelFromList(m, seeds), simulated }));
       const liveIds = new Set(live.map((m) => m.id));
       return [...live, ...seeds.filter((s) => !liveIds.has(s.id))];
     } catch (e) {
@@ -189,7 +190,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
-    const j = await fetchJson<Record<string, unknown>>(this.type, this.url("/chat/completions"), {
+    const { body: j, simulated } = await fetchJsonWithSimulation<Record<string, unknown>>(this.type, this.url("/chat/completions"), {
       method: "POST",
       headers: this.headers,
       body: JSON.stringify(this.buildBody(req, false)),
@@ -210,6 +211,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       toolCalls,
       finishReason: toolCalls.length ? "tool_calls" : finish === "length" ? "length" : finish === "content_filter" ? "content_filter" : "stop",
       usage: fromOpenAIUsage(j.usage as Record<string, unknown> | undefined),
+      simulated,
       raw: j,
     };
   }
@@ -226,6 +228,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     let id = genId("chatcmpl");
     let model = req.model;
     let finish = "stop";
+    let simulated = isSimulatedResponse(res);
     const calls = new Map<number, { id: string; name: string; args: string }>();
     for await (const { data } of sseLines(res)) {
       if (data === "[DONE]") break;
@@ -235,6 +238,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       } catch {
         continue;
       }
+      simulated ||= isSimulatedResponse(res, j);
       if (j.id) id = String(j.id);
       if (j.model) model = String(j.model);
       if (j.usage) {
@@ -282,6 +286,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         toolCalls,
         finishReason: toolCalls.length ? "tool_calls" : finish === "length" ? "length" : "stop",
         usage,
+        simulated,
       },
     };
   }
@@ -289,9 +294,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   async embed(req: EmbedRequest): Promise<EmbedResponse> {
     const body: Record<string, unknown> = { model: req.model, input: req.input };
     if (req.dimensions && this.type === "openai") body.dimensions = req.dimensions;
-    const j = await fetchJson<Record<string, unknown>>(this.type, this.url("/embeddings"), { method: "POST", headers: this.headers, body: JSON.stringify(body) });
+    const { body: j, simulated } = await fetchJsonWithSimulation<Record<string, unknown>>(this.type, this.url("/embeddings"), { method: "POST", headers: this.headers, body: JSON.stringify(body) });
     const data = (j.data as Array<{ embedding: number[] }> | undefined) ?? [];
-    return { embeddings: data.map((d) => d.embedding), usage: fromOpenAIUsage(j.usage as Record<string, unknown> | undefined), model: String(j.model ?? req.model), provider: this.type };
+    return { embeddings: data.map((d) => d.embedding), usage: fromOpenAIUsage(j.usage as Record<string, unknown> | undefined), model: String(j.model ?? req.model), provider: this.type, simulated };
   }
 
   async testConnection() {

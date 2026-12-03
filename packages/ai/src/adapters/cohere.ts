@@ -1,12 +1,13 @@
 import type { ModelInfo, ProviderTypeInfo } from "@steward/schema";
 import { providerTypeMap, seedModelsFor } from "../catalog.js";
-import { doFetch, fetchJson, genId, safeJsonParse, sseLines } from "../http.js";
+import { doFetch, fetchJsonWithSimulation, isSimulatedResponse, genId, safeJsonParse, sseLines } from "../http.js";
 import {
   ProviderError,
   type ChatEvent,
   type ChatMessage,
   type ChatRequest,
   type ChatResponse,
+  type DiscoveredModel,
   type EmbedRequest,
   type EmbedResponse,
   type ProviderAdapter,
@@ -55,9 +56,9 @@ export class CohereAdapter implements ProviderAdapter {
     this.headers = { "content-type": "application/json", authorization: `Bearer ${cred.apiKey}`, ...(cred.headers ?? {}) };
   }
 
-  async listModels(): Promise<ModelInfo[]> {
+  async listModels(): Promise<DiscoveredModel[]> {
     const seeds = seedModelsFor(this.type);
-    const j = await fetchJson<{ models?: Array<Record<string, unknown>> }>(this.type, `${this.baseUrl}/v1/models?page_size=100`, { headers: this.headers, timeoutMs: 20_000 });
+    const { body: j, simulated } = await fetchJsonWithSimulation<{ models?: Array<Record<string, unknown>> }>(this.type, `${this.baseUrl}/v1/models?page_size=100`, { headers: this.headers, timeoutMs: 20_000 });
     const live = (j.models ?? []).map((m) => {
       const id = String(m.name);
       const seed = seeds.find((s) => s.id === id);
@@ -75,7 +76,7 @@ export class CohereAdapter implements ProviderAdapter {
       } satisfies ModelInfo;
     });
     const ids = new Set(live.map((m) => m.id));
-    return [...live, ...seeds.filter((s) => !ids.has(s.id))];
+    return [...live.map((model) => ({ ...model, simulated })), ...seeds.filter((s) => !ids.has(s.id))];
   }
 
   private body(req: ChatRequest, stream: boolean): Record<string, unknown> {
@@ -103,13 +104,14 @@ export class CohereAdapter implements ProviderAdapter {
   }
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
-    const j = await fetchJson<Record<string, unknown>>(this.type, `${this.baseUrl}/v2/chat`, { method: "POST", headers: this.headers, body: JSON.stringify(this.body(req, false)), signal: req.signal });
-    return this.parse(j, req);
+    const { body: j, simulated } = await fetchJsonWithSimulation<Record<string, unknown>>(this.type, `${this.baseUrl}/v2/chat`, { method: "POST", headers: this.headers, body: JSON.stringify(this.body(req, false)), signal: req.signal });
+    return { ...this.parse(j, req), simulated };
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
     const res = await doFetch(this.type, `${this.baseUrl}/v2/chat`, { method: "POST", headers: { ...this.headers, accept: "text/event-stream" }, body: JSON.stringify(this.body(req, true)), signal: req.signal });
     let text = "";
+    let simulated = isSimulatedResponse(res);
     let usage: Usage = { inputTokens: 0, outputTokens: 0 };
     const calls = new Map<number, { id: string; name: string; args: string }>();
     const toolCalls: ToolCall[] = [];
@@ -119,6 +121,7 @@ export class CohereAdapter implements ProviderAdapter {
       let j: Record<string, unknown>;
       try {
         j = JSON.parse(data);
+        simulated ||= isSimulatedResponse(res, j);
       } catch {
         continue;
       }
@@ -158,13 +161,13 @@ export class CohereAdapter implements ProviderAdapter {
         yield { type: "usage", usage };
       }
     }
-    yield { type: "done", response: { id, model: req.model, provider: this.type, text, toolCalls, finishReason: toolCalls.length ? "tool_calls" : finish === "MAX_TOKENS" ? "length" : "stop", usage } };
+    yield { type: "done", response: { id, model: req.model, provider: this.type, text, toolCalls, finishReason: toolCalls.length ? "tool_calls" : finish === "MAX_TOKENS" ? "length" : "stop", usage, simulated } };
   }
 
   async embed(req: EmbedRequest): Promise<EmbedResponse> {
-    const j = await fetchJson<Record<string, unknown>>(this.type, `${this.baseUrl}/v2/embed`, { method: "POST", headers: this.headers, body: JSON.stringify({ model: req.model, texts: req.input, input_type: "search_document", embedding_types: ["float"], ...(req.dimensions ? { output_dimension: req.dimensions } : {}) }) });
+    const { body: j, simulated } = await fetchJsonWithSimulation<Record<string, unknown>>(this.type, `${this.baseUrl}/v2/embed`, { method: "POST", headers: this.headers, body: JSON.stringify({ model: req.model, texts: req.input, input_type: "search_document", embedding_types: ["float"], ...(req.dimensions ? { output_dimension: req.dimensions } : {}) }) });
     const emb = ((j.embeddings as Record<string, number[][]>)?.float ?? []) as number[][];
-    return { embeddings: emb, usage: usageFrom((j.meta as Record<string, unknown>)?.billed_units ? { billed_units: (j.meta as Record<string, unknown>).billed_units } : undefined), model: req.model, provider: this.type };
+    return { embeddings: emb, usage: usageFrom((j.meta as Record<string, unknown>)?.billed_units ? { billed_units: (j.meta as Record<string, unknown>).billed_units } : undefined), model: req.model, provider: this.type, simulated };
   }
 
   async testConnection() {

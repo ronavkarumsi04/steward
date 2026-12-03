@@ -1,13 +1,14 @@
 import type { ModelInfo, ProviderTypeInfo } from "@steward/schema";
 import { GoogleAuth } from "google-auth-library";
 import { providerTypeMap, seedModelsFor } from "../catalog.js";
-import { doFetch, fetchJson, genId, sseLines } from "../http.js";
+import { doFetch, fetchJsonWithSimulation, isSimulatedResponse, genId, sseLines } from "../http.js";
 import {
   ProviderError,
   type ChatEvent,
   type ChatMessage,
   type ChatRequest,
   type ChatResponse,
+  type DiscoveredModel,
   type EmbedRequest,
   type EmbedResponse,
   type ProviderAdapter,
@@ -121,14 +122,14 @@ export class GeminiAdapter implements ProviderAdapter {
     return h;
   }
 
-  async listModels(): Promise<ModelInfo[]> {
+  async listModels(): Promise<DiscoveredModel[]> {
     const seeds = seedModelsFor(this.type);
     if (this.type === "vertex") {
       // Vertex publisher model listing requires elevated IAM; verify token instead.
       await this.headers();
       return seeds;
     }
-    const j = await fetchJson<{ models?: Array<Record<string, unknown>> }>(this.type, `${this.baseUrl}/models?pageSize=200`, { headers: await this.headers(), timeoutMs: 20_000 });
+    const { body: j, simulated } = await fetchJsonWithSimulation<{ models?: Array<Record<string, unknown>> }>(this.type, `${this.baseUrl}/models?pageSize=200`, { headers: await this.headers(), timeoutMs: 20_000 });
     const live = (j.models ?? [])
       .filter((m) => ((m.supportedGenerationMethods as string[]) ?? []).some((x) => x === "generateContent" || x === "embedContent"))
       .map((m) => {
@@ -158,7 +159,7 @@ export class GeminiAdapter implements ProviderAdapter {
         } satisfies ModelInfo;
       });
     const ids = new Set(live.map((m) => m.id));
-    return [...live, ...seeds.filter((s) => !ids.has(s.id))];
+    return [...live.map((model) => ({ ...model, simulated })), ...seeds.filter((s) => !ids.has(s.id))];
   }
 
   private body(req: ChatRequest): Record<string, unknown> {
@@ -211,13 +212,14 @@ export class GeminiAdapter implements ProviderAdapter {
   }
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
-    const j = await fetchJson<Record<string, unknown>>(this.type, `${this.baseUrl}/models/${req.model}:generateContent`, { method: "POST", headers: await this.headers(), body: JSON.stringify(this.body(req)), signal: req.signal });
-    return this.parseCandidate(j, req);
+    const { body: j, simulated } = await fetchJsonWithSimulation<Record<string, unknown>>(this.type, `${this.baseUrl}/models/${req.model}:generateContent`, { method: "POST", headers: await this.headers(), body: JSON.stringify(this.body(req)), signal: req.signal });
+    return { ...this.parseCandidate(j, req), simulated };
   }
 
   async *stream(req: ChatRequest): AsyncIterable<ChatEvent> {
     const res = await doFetch(this.type, `${this.baseUrl}/models/${req.model}:streamGenerateContent?alt=sse`, { method: "POST", headers: await this.headers(), body: JSON.stringify(this.body(req)), signal: req.signal });
     let text = "";
+    let simulated = isSimulatedResponse(res);
     let usage: Usage = { inputTokens: 0, outputTokens: 0 };
     const toolCalls: ToolCall[] = [];
     let finish = "STOP";
@@ -226,6 +228,7 @@ export class GeminiAdapter implements ProviderAdapter {
       let j: Record<string, unknown>;
       try {
         j = JSON.parse(data);
+        simulated ||= isSimulatedResponse(res, j);
       } catch {
         continue;
       }
@@ -255,13 +258,13 @@ export class GeminiAdapter implements ProviderAdapter {
         }
       }
     }
-    yield { type: "done", response: { id: genId("gem"), model, provider: this.type, text, toolCalls, finishReason: toolCalls.length ? "tool_calls" : finish === "MAX_TOKENS" ? "length" : "stop", usage } };
+    yield { type: "done", response: { id: genId("gem"), model, provider: this.type, text, toolCalls, finishReason: toolCalls.length ? "tool_calls" : finish === "MAX_TOKENS" ? "length" : "stop", usage, simulated } };
   }
 
   async embed(req: EmbedRequest): Promise<EmbedResponse> {
     const body = { requests: req.input.map((t) => ({ model: `models/${req.model}`, content: { parts: [{ text: t }] }, ...(req.dimensions ? { outputDimensionality: req.dimensions } : {}) })) };
-    const j = await fetchJson<{ embeddings?: Array<{ values: number[] }> }>(this.type, `${this.baseUrl}/models/${req.model}:batchEmbedContents`, { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
-    return { embeddings: (j.embeddings ?? []).map((e) => e.values), usage: { inputTokens: 0, outputTokens: 0 }, model: req.model, provider: this.type };
+    const { body: j, simulated } = await fetchJsonWithSimulation<{ embeddings?: Array<{ values: number[] }> }>(this.type, `${this.baseUrl}/models/${req.model}:batchEmbedContents`, { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
+    return { embeddings: (j.embeddings ?? []).map((e) => e.values), usage: { inputTokens: 0, outputTokens: 0 }, model: req.model, provider: this.type, simulated };
   }
 
   async testConnection() {

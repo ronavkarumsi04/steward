@@ -1,9 +1,10 @@
 import { TIER_ORDER, type ModelInfo, type RoutingPolicy, type RoutingRequirements } from "@steward/schema";
+import type { DiscoveredModel } from "./types.js";
 
 export interface Candidate {
   credentialId: string;
   provider: string;
-  model: ModelInfo;
+  model: DiscoveredModel;
   priority: number; // lower = preferred (credential priority)
   healthy: boolean;
 }

@@ -75,6 +75,7 @@ export function ProvidersPanel({ orgId, types, providers, models, usage, devices
 
   const totalCost = usage.reduce((s, u) => s + u.costUsd, 0);
   const totalCalls = usage.reduce((s, u) => s + u.calls, 0);
+  const simulatedProviders = new Set(models.filter(({ model }) => model.simulated).map(({ credentialId }) => credentialId));
 
   return (
     <div className="space-y-5">
@@ -87,7 +88,7 @@ export function ProvidersPanel({ orgId, types, providers, models, usage, devices
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2" data-provider-id={p.id}>
                 <div className="min-w-0">
                   <div className={quiet ? "quiet-provider-badges flex flex-wrap items-center gap-2" : "flex items-center gap-2"}><span className="font-medium">{p.label}</span><span className="pill text-muted">{p.providerType}</span><StatusPill status={p.status} />{!p.enabled && <span className="pill text-warn">disabled</span>}{p.companyId && <span className="pill text-muted">company-scoped</span>}</div>
-                  {quiet && p.simulated && <div className="text-xs text-muted">Simulated · no real charges</div>}
+                  {quiet && modelsAvailable && simulatedProviders.has(p.id) && <div className="text-xs text-muted">Simulated · no real charges</div>}
                   <div className="text-xs text-muted">
                     {quiet ? p.secretLast4 ? "Credential stored" : p.authMethod : p.secretLast4 ? `•••• ${p.secretLast4}` : p.authMethod} · {p.baseUrl ?? "default endpoint"} · priority {p.priority} · {p.status === "catalog_only" ? "API key and generation unverified" : p.lastVerifiedAt || !quiet ? <>connection checked <Ago iso={p.lastVerifiedAt} /></> : "Connection check: Not available"}
                     {p.lastError && <span className="text-danger"> · {quiet ? "Connection check failed. Check configuration and test again." : p.lastError}</span>}
