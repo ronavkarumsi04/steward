@@ -45,10 +45,30 @@ describe("landing story handoff", () => {
     expect(html).not.toContain("<canvas");
   });
 
-  it("does not render the story in production even with query and flag", async () => {
+  it("offers the Quiet production homepage and story without opening signup or checkout", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
-    vi.stubEnv("STEWARD_LANDING_STORY_PREVIEW", "true");
-    vi.stubEnv("STEWARD_PUBLIC_DESIGN", "quiet");
+    vi.stubEnv("STEWARD_LANDING_STORY_PREVIEW", undefined);
+    vi.stubEnv("STEWARD_PUBLIC_DESIGN", undefined);
+    const home = renderToStaticMarkup(await Landing());
+    expect(home).toContain("public-family quiet-site");
+    expect(home).toContain('href="/?experience=story"');
+    expect(home).not.toContain("Story chapters");
+    expect(home).not.toContain("<canvas");
+
+    const html = renderToStaticMarkup(await Landing({ searchParams: Promise.resolve({ experience: "story" }) }));
+    expect(html).toContain("public-family quiet-site");
+    expect(html).toContain("Story chapters");
+    for (const page of [home, html]) {
+      expect(page).toContain('action="/login"');
+      expect(page).not.toContain('action="/register"');
+      expect(page).not.toContain("Buy the pilot");
+    }
+  });
+
+  it("restores the incumbent production homepage and suppresses the story with both overrides", async () => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("STEWARD_LANDING_STORY_PREVIEW", "false");
+    vi.stubEnv("STEWARD_PUBLIC_DESIGN", "legacy");
     const html = renderToStaticMarkup(await Landing({ searchParams: Promise.resolve({ experience: "story" }) }));
     expect(html).toContain("Example work order");
     expect(html).not.toContain("Story chapters");

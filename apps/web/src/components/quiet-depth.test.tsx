@@ -110,7 +110,7 @@ describe("Quiet depth boundaries", () => {
   });
   it.each([undefined, "legacy", "unexpected"])("preserves incumbent panels with rollout value %s", async (flag) => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", flag);
-    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", flag === undefined ? undefined : "production");
     get.mockResolvedValue({ agents: [], schedules: [], defaultAllowlists: {}, company: { settings: {} }, documents: [], decisions: [], memories: [], pending: [], artifacts: [], projects: [], role: "viewer" });
     const agents = await AgentsPage({ params: Promise.resolve({ companyId: "north" }) });
     const knowledge = await KnowledgePage({ params: Promise.resolve({ companyId: "north" }), searchParams: Promise.resolve({ tab: "memory" }) });

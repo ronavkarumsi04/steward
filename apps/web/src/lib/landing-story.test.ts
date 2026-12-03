@@ -2,15 +2,22 @@ import { describe, expect, it } from "vitest";
 import { Box3, Euler, Vector3 } from "three";
 import { landingStoryEnabled, storyFrame, storyPoses, storyProgress } from "./landing-story";
 
-describe("landing story preview boundary", () => {
-  it("requires an explicit opt-in and never opens on a production deployment", () => {
+describe("landing story gate", () => {
+  it("preserves query opt-in in development and preview", () => {
     expect(landingStoryEnabled("story", { NODE_ENV: "development" })).toBe(true);
     expect(landingStoryEnabled(undefined, { NODE_ENV: "development" })).toBe(false);
     expect(landingStoryEnabled(["story"], { NODE_ENV: "development" })).toBe(false);
     expect(landingStoryEnabled("story", { NODE_ENV: "production" })).toBe(false);
     expect(landingStoryEnabled("story", { NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe(true);
-    expect(landingStoryEnabled("story", { VERCEL_ENV: "production", STEWARD_LANDING_STORY_PREVIEW: "true" })).toBe(false);
     expect(landingStoryEnabled("story", { STEWARD_LANDING_STORY_PREVIEW: "true" })).toBe(true);
+  });
+  it("enables the story by query on production unless disabled", () => {
+    const env = { VERCEL_ENV: "production" };
+    expect(landingStoryEnabled("story", env)).toBe(true);
+    expect(landingStoryEnabled(undefined, env)).toBe(false);
+    expect(landingStoryEnabled(["story"], env)).toBe(false);
+    expect(landingStoryEnabled("story", { ...env, STEWARD_LANDING_STORY_PREVIEW: "true" })).toBe(true);
+    expect(landingStoryEnabled("story", { ...env, STEWARD_LANDING_STORY_PREVIEW: "false" })).toBe(false);
   });
 });
 

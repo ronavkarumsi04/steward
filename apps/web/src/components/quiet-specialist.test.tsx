@@ -27,9 +27,9 @@ const streamed = async (element: React.ReactNode) => {
 };
 
 describe("specialist rollout boundary", () => {
-  it.each([undefined, "legacy", "unknown"])("keeps the production incumbent unchanged for %s", async (value) => {
+  it.each([undefined, "legacy", "unknown"])("keeps the incumbent unchanged for %s", async (value) => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", value);
-    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", value === undefined ? undefined : "production");
     const original = createElement("p", null, "Existing company view");
     expect(await specialistPage("projects", async () => original)).toBe(original);
     expect(html(await SpecialistLoading())).toBe(html(createElement(WorkspaceLoading)));
