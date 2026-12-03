@@ -36,10 +36,11 @@ export interface LegalConfig {
 }
 
 const DEFAULT_REPOSITORY = "https://github.com/ronavkarumsi04/steward";
+const DEFAULT_CONTACT_EMAIL = "stewardhq.support@gmail.com";
 
 function readEnv(source: NodeJS.ProcessEnv) {
   return {
-    email: source.LEGAL_CONTACT_EMAIL?.trim() || null,
+    email: source.LEGAL_CONTACT_EMAIL?.trim() || DEFAULT_CONTACT_EMAIL,
     entity: source.LEGAL_ENTITY_NAME?.trim() || null,
     address: source.LEGAL_ENTITY_ADDRESS?.trim() || null,
     law: source.LEGAL_GOVERNING_LAW?.trim(),

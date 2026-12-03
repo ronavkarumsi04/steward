@@ -4,9 +4,10 @@ type PreviewEnvironment = {
   STEWARD_LANDING_STORY_PREVIEW?: string;
 };
 
-/** Query opt-in is deliberately ineffective on production, even if a flag leaks there. */
 export function landingStoryEnabled(experience: string | string[] | undefined, env: PreviewEnvironment): boolean {
-  return experience === "story" && env.VERCEL_ENV !== "production" && (
+  if (experience !== "story") return false;
+  if (env.VERCEL_ENV === "production") return env.STEWARD_LANDING_STORY_PREVIEW !== "false";
+  return (
     env.NODE_ENV === "development" || env.VERCEL_ENV === "preview" || env.STEWARD_LANDING_STORY_PREVIEW === "true"
   );
 }

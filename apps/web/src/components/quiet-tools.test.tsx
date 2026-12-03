@@ -114,7 +114,7 @@ describe("Quiet providers and safe failures", () => {
 describe("route rollout boundary", () => {
   it.each(["legacy", "unexpected", ""]) ("keeps company connections on the incumbent screen for %s", async value => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", value);
-    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", value === "" ? undefined : "production");
     get.mockImplementation(async (path: string) => path === "/companies/company" ? overview : path === "/integrations/catalog" ? { catalog: [] } : { integrations: [] });
     const page = await ConnectionsPage({ params: Promise.resolve({ companyId: "company" }) });
     expect(page.type).not.toBe(QuietConnections);

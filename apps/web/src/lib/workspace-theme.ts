@@ -2,5 +2,5 @@
 export function workspaceShell(value: string | undefined, deployment?: string): "quiet" | "legacy" {
   if (value === "quiet") return "quiet";
   if (value === "legacy") return "legacy";
-  return !value && deployment === "preview" ? "quiet" : "legacy";
+  return !value && (deployment === "preview" || deployment === "production") ? "quiet" : "legacy";
 }

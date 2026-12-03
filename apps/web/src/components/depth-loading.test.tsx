@@ -49,7 +49,7 @@ describe.each(routes)("$name loading boundary", ({ segment, panel, render }) => 
 
   it.each([undefined, "legacy", "unexpected"])("preserves the legacy page without a local fallback for %s", async (shell) => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", shell);
-    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", shell === undefined ? undefined : "production");
     get.mockResolvedValue({
       agents: [], schedules: [], defaultAllowlists: {}, company: { settings: {} },
       documents: [], decisions: [], memories: [], pending: [], artifacts: [], projects: [],
@@ -62,7 +62,7 @@ describe.each(routes)("$name loading boundary", ({ segment, panel, render }) => 
     expect(get).toHaveBeenCalled();
   });
 
-  it.each([["quiet", "production"], [undefined, "preview"]])("places only Quiet data reads behind local Suspense (%s, %s)", async (shell, deployment) => {
+  it.each([["quiet", "production"], [undefined, "preview"], [undefined, "production"]])("places only Quiet data reads behind local Suspense (%s, %s)", async (shell, deployment) => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", shell);
     vi.stubEnv("VERCEL_ENV", deployment);
     const page = await render();

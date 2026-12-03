@@ -171,10 +171,11 @@ describe("subprocessor register", () => {
 });
 
 describe("legal contact", () => {
-  it("discloses missing contact configuration instead of treating a private repository as a public channel", () => {
-    expect(legalContact(cfg)).toContain("not configured");
+  it("defaults to the Steward support mailbox instead of using the private repository", () => {
+    expect(legalContact(cfg)).toBe("stewardhq.support@gmail.com");
     expect(legalContact(cfg)).not.toContain("github.com");
-    const withEmail = legalConfigFromEnv({ LEGAL_CONTACT_EMAIL: "privacy@example.com" } as NodeJS.ProcessEnv);
+    expect(legalContact(legalConfigFromEnv({ LEGAL_CONTACT_EMAIL: " " }))).toBe("stewardhq.support@gmail.com");
+    const withEmail = legalConfigFromEnv({ LEGAL_CONTACT_EMAIL: " privacy@example.com " });
     expect(legalContact(withEmail)).toBe("privacy@example.com");
   });
 
@@ -234,10 +235,11 @@ describe("proprietary identity revision", () => {
     expect(notices).toContain("Third-party license grants and required notices remain intact");
     expect(cfg.legalEntityName).toBeNull();
     const support = JSON.stringify(resolveDocument(getDocument("support")!, cfg));
-    expect(support).toContain("not configured");
+    expect(support).toContain("stewardhq.support@gmail.com");
     expect(support).not.toContain("github.com");
     expect(support).not.toContain("Community-driven");
     const privacy = JSON.stringify(resolveDocument(getDocument("privacy")!, cfg));
+    expect(privacy).toContain("stewardhq.support@gmail.com");
     expect(privacy).toContain("separate deployment requires a written agreement");
     const retention = JSON.stringify(resolveDocument(getDocument("retention")!, cfg));
     expect(retention).toContain("production backup coverage and restoration remain unverified");

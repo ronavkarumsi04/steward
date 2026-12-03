@@ -16,7 +16,7 @@ import { SpendAmount } from "./spend-amount";
 /** Failure is local to a section. Unknown usage never becomes a fabricated zero. */
 export async function QuietOverview({ overview, api, locale }: { overview: CompanyOverview; api: ApiClient; locale: Locale }) {
   const c = decisionCopy(locale);
-  const { company, agents, budgets } = overview;
+  const { company, agents, budgets, role } = overview;
   const base = `/app/c/${company.id}`;
   const [queue, work, usage] = await Promise.allSettled([
     api.get<{ approvals: Approval[] }>(`/companies/${company.id}/approvals?status=pending&limit=100&view=quiet`),
@@ -33,7 +33,7 @@ export async function QuietOverview({ overview, api, locale }: { overview: Compa
   const profile = overview.profile?.profile;
   const failure = <p className="q-notice">{c.loadError} <Link href={base} className="q-link">{c.retry}</Link></p>;
   return <div className="q-decision-page">
-    <header className="q-page-heading"><div><h1>{c.overview}</h1><p>{profile?.tagline || c.intro}</p></div><Link className="btn btn-primary" href={`${base}/tasks`}><Icon.Plus size={16} />{c.delegate}</Link></header>
+    <header className="q-page-heading"><div><h1>{c.overview}</h1><p>{profile?.tagline || c.intro}</p></div>{role !== "viewer" && <Link className="btn btn-primary" href={`${base}/tasks`}><Icon.Plus size={16} />{c.delegate}</Link>}</header>
     <div className="q-overview-grid"><div>
       <section aria-labelledby="q-decisions"><div className="q-section-heading"><h2 id="q-decisions">{c.decisions}</h2><Link className="q-link" href={`${base}/approvals`}>{c.allApprovals}<Icon.ChevronRight size={14} /></Link></div>
         {queue.status === "rejected" ? failure : decision ? <article className="q-pending">

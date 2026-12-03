@@ -108,6 +108,11 @@ describe("Quiet decision surfaces", () => {
     const missing = renderToStaticMarkup(createElement(QuietApprovalDetail, { approval: decided, overview, run: null }));
     expect(missing).toContain("Member name not available");
   });
+  it.each(["viewer", "member"] as const)("offers delegation only to writable Overview memberships (%s)", async (role) => {
+    const get = vi.fn(async (path: string) => path.includes("providers/usage") ? { usage: [] } : path.includes("approvals") ? { approvals: [] } : { runs: [] });
+    const html = renderToStaticMarkup(await QuietOverview({ overview: { ...overview, role }, locale: "en", api: { get } as never }));
+    expect(html.includes("Delegate work")).toBe(role === "member");
+  });
   it("keeps work and decisions visible when the provider ledger fails, without inventing spend", async () => {
     const get = vi.fn(async (path: string) => {
       if (path.includes("providers/usage")) throw new Error("offline");
