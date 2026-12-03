@@ -99,6 +99,19 @@ it("keeps company controls available if optional model routing cannot load", asy
   expect(get.mock.calls.filter(([path]) => String(path).includes("/routing/")).every(([path]) => String(path).includes("companyId=company"))).toBe(true);
 });
 
+it.each(["providers/models", "routing/default"])("keeps company controls available if %s has no response body", async (endpoint) => {
+  vi.stubEnv("STEWARD_WORKSPACE_SHELL", "quiet");
+  get.mockImplementation(async (path: string) => {
+    if (path === "/companies/company") return { company: { id: "company", name: "Review company", organizationId: "org", autonomyLevel: 2, timezone: "UTC" }, role: "owner", policies: [], budgets: [], goals: [] };
+    if (path.includes(`/${endpoint}?`)) return null;
+    if (path.includes("/providers/models")) return { models: [] };
+    return { policy: { requirements: {} } };
+  });
+  const html = renderToStaticMarkup(await resolvePage(await SettingsPage({ params: Promise.resolve({ companyId: "company" }) })));
+  expect(html).toContain("Review company");
+  expect(html).toContain("could not be loaded");
+});
+
 it("does not offer Quiet company creation or fetch providers for read-only memberships", async () => {
   vi.stubEnv("STEWARD_WORKSPACE_SHELL", "quiet");
   requireMe.mockResolvedValue({ user: {}, memberships: [{ organizationId: "viewer-org", role: "viewer" }] });

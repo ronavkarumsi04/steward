@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { Icon } from "@/components/icons";
 
-export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function ErrorPage({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -21,7 +21,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         </p>
         {error.digest && <p className="mono mt-3 text-xs text-muted">Reference: {error.digest}</p>}
         <div className="mt-6 flex flex-col gap-2">
-          <button type="button" onClick={reset} className="btn btn-primary h-11 w-full text-[15px]">Try again</button>
+          <button type="button" onClick={retry} className="btn btn-primary h-11 w-full text-[15px]">Try again</button>
           <Link href="/app" className="btn btn-ghost h-11 w-full text-[15px]">Go to your workspace</Link>
           <Link href="/" className="btn btn-ghost h-11 w-full text-[15px]">Back to home</Link>
         </div>
