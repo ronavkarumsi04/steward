@@ -47,7 +47,7 @@ describe("assisted pilot checkout", () => {
 describe("pilot waitlist", () => {
   it("renders the existing waitlist form rather than registration even when beta signup is open", async () => {
     getAuthConfig.mockResolvedValue({ waitlistEnabled: true, signupOpen: true });
-    const html = renderToStaticMarkup(await PilotWaitlistPage());
+    const html = renderToStaticMarkup(await PilotWaitlistPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Request a pilot invitation");
     expect(html).toContain('name="email"');
     expect(html).toContain("Join the waitlist");
@@ -56,7 +56,7 @@ describe("pilot waitlist", () => {
 
   it.each([null, { signupOpen: false }])("does not offer a form when the waitlist is unavailable (%j)", async (config) => {
     getAuthConfig.mockResolvedValue(config);
-    const html = renderToStaticMarkup(await PilotWaitlistPage());
+    const html = renderToStaticMarkup(await PilotWaitlistPage({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("The waitlist is temporarily unavailable");
     expect(html).not.toContain('type="submit"');
   });

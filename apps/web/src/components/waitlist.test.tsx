@@ -60,6 +60,15 @@ describe("waitlist entry surfaces", () => {
 });
 
 describe("operator waitlist", () => {
+  it.each([false, true])("shows attribution and accepts old API entries (quiet=%s)", (quiet) => {
+    const tagged = { ...entry, id: "tagged", utm_source: "linkedin", utm_medium: "social", utm_campaign: "waitlist_launch" };
+    const html = renderToStaticMarkup(createElement(AdminWaitlist, { entries: [tagged, entry], quiet }));
+    expect(html).toContain("Source: linkedin");
+    expect(html).toContain("Medium: social");
+    expect(html).toContain("Campaign: waitlist_launch");
+    expect(html).toContain("No campaign tags");
+  });
+
   it("renders empty, pending, admitted and registered entries without enabling registered admission", () => {
     expect(renderToStaticMarkup(createElement(AdminWaitlist, { entries: [] }))).toContain("No one is on the waitlist yet");
     const html = renderToStaticMarkup(createElement(AdminWaitlist, { entries: [entry, { ...entry, id: "w2", status: "admitted" }, { ...entry, id: "w3", status: "registered" }] }));

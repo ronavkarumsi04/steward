@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { generateToken, hashToken } from "@steward/crypto";
 import { auditLog, users, waitlistEntries, type DbOrTx } from "@steward/db";
+import type { WaitlistJoin } from "@steward/schema";
 import { AuthError, AuthService } from "./auth.js";
 import type { CoreConfig } from "./context.js";
 
@@ -27,13 +28,17 @@ export class SignupService {
     return "open";
   }
 
-  async join(input: { email: string; name?: string; note?: string }, reason: "closed" | "capped") {
-    await this.db.insert(waitlistEntries).values({ ...input, email: input.email.trim().toLowerCase(), reason }).onConflictDoNothing({ target: waitlistEntries.email });
+  async join({ email, name, note, utm_source, utm_medium, utm_campaign }: WaitlistJoin, reason: "closed" | "capped") {
+    await this.db.insert(waitlistEntries).values({
+      email: email.trim().toLowerCase(), name, note, reason,
+      utmSource: utm_source, utmMedium: utm_medium, utmCampaign: utm_campaign,
+    }).onConflictDoNothing({ target: waitlistEntries.email });
   }
 
   async list() {
     return this.db.select({
       id: waitlistEntries.id, email: waitlistEntries.email, name: waitlistEntries.name, note: waitlistEntries.note,
+      utm_source: waitlistEntries.utmSource, utm_medium: waitlistEntries.utmMedium, utm_campaign: waitlistEntries.utmCampaign,
       reason: waitlistEntries.reason, createdAt: waitlistEntries.createdAt, admittedAt: waitlistEntries.admittedAt,
       admittedBy: waitlistEntries.admittedBy, admissionExpiresAt: waitlistEntries.admissionExpiresAt,
       registeredAt: waitlistEntries.registeredAt, userId: waitlistEntries.userId,
