@@ -62,7 +62,7 @@ describe.each(routes)("Tools loading: $path", ({ path, page }) => {
 
   it.each(["legacy", ""])("keeps shell-off rendering pending until API data is ready (%s)", async shell => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", shell);
-    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", shell === "" ? undefined : "production");
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     get.mockImplementation(async (url: string) => { await gate; return response(url); });

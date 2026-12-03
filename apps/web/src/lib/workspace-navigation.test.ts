@@ -56,11 +56,12 @@ describe("workspace navigation compatibility", () => {
     for (const d of scoped) expect(t("es", d.label)).toBeTruthy();
   });
 
-  it("keeps production dark and supports an isolated preview opt-in", () => {
+  it("defaults to Quiet on production and preview with a legacy override", () => {
     expect(workspaceShell(undefined)).toBe("legacy");
-    expect(workspaceShell(undefined, "production")).toBe("legacy");
+    expect(workspaceShell(undefined, "production")).toBe("quiet");
     expect(workspaceShell(undefined, "preview")).toBe("quiet");
     expect(workspaceShell("legacy", "preview")).toBe("legacy");
+    expect(workspaceShell("legacy", "production")).toBe("legacy");
     expect(workspaceShell("typo", "production")).toBe("legacy");
     expect(workspaceShell("quiet")).toBe("quiet");
     expect(workspaceShell("legacy")).toBe("legacy");

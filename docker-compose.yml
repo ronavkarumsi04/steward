@@ -120,16 +120,29 @@ services:
       - ${SANDBOX_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
 
   web:
+    environment:
+      <<: &web-legal-env
+        LEGAL_CONTACT_EMAIL: ${LEGAL_CONTACT_EMAIL:-}
+        LEGAL_ENTITY_NAME: ${LEGAL_ENTITY_NAME:-}
+        LEGAL_ENTITY_ADDRESS: ${LEGAL_ENTITY_ADDRESS:-}
+        LEGAL_GOVERNING_LAW: ${LEGAL_GOVERNING_LAW:-}
+        LEGAL_VENUE: ${LEGAL_VENUE:-}
+        LEGAL_HOSTING_REGION: ${LEGAL_HOSTING_REGION:-}
+        LEGAL_REPOSITORY_URL: ${LEGAL_REPOSITORY_URL:-}
+        LEGAL_BILLING_ENABLED: ${LEGAL_BILLING_ENABLED:-}
+        LEGAL_INTERNATIONAL_TRANSFERS: ${LEGAL_INTERNATIONAL_TRANSFERS:-true}
+        LEGAL_DATABASE_PROVIDER: ${LEGAL_DATABASE_PROVIDER:-}
+        LEGAL_ADDITIONAL_SUBPROCESSORS: ${LEGAL_ADDITIONAL_SUBPROCESSORS:-}
+      API_INTERNAL_URL: http://api:4000
+      PORT: "3000"
     build:
       context: .
       dockerfile: infra/docker/web.Dockerfile
       args:
+        <<: *web-legal-env
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
     restart: unless-stopped
     profiles: ["app"]
-    environment:
-      API_INTERNAL_URL: http://api:4000
-      PORT: "3000"
     depends_on:
       - api
     ports:

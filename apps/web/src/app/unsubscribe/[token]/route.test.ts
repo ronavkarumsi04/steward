@@ -44,9 +44,10 @@ describe("unsubscribe utility contract", () => {
     expect(await oneClick.text()).toBe("");
   });
 
-  it("retains the incumbent result in production with the opt-in present", async () => {
+  it.each([[undefined, "--canvas:#ffffff"], ["legacy", "#f5f4ec"]])("uses the production design for %s", async (design, expectedStyle) => {
     vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("STEWARD_PUBLIC_DESIGN", design);
     serverFetch.mockResolvedValue(Response.json({ channel: "email", address: "recipient@example.test" }));
-    expect(await (await GET(request, context)).text()).toContain("#f5f4ec");
+    expect(await (await GET(request, context)).text()).toContain(expectedStyle);
   });
 });

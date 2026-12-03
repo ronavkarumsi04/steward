@@ -1,4 +1,4 @@
-# Preview-only, self-hosted 3D story
+# Self-hosted 3D landing story
 
 The landing preview follows one instruction through work, approval and the record.
 Its three paper copies extend Steward's existing carbon-copy visual language.
@@ -7,19 +7,18 @@ The narrative, email entry and links are HTML; the canvas is decorative.
 [ADR-0029](adr/0029-preview-only-3d-story.md) records the preview-only WebGL
 exception to the incumbent showcase's no-new-renderer architecture.
 
-## Review without launching
+## Availability
 
 - Development: open `/?experience=story`.
-- Vercel preview deployments: open `/?experience=story`.
+- Vercel production and preview deployments: open `/?experience=story`.
 - Private non-Vercel preview builds: set `STEWARD_LANDING_STORY_PREVIEW=true`
   on that preview only, then use the same query.
-- No query means the incumbent landing page. `VERCEL_ENV=production` always
-  disables the story, even with the query and preview flag present.
+- Without the query, the regular homepage renders without the 3D story.
+- To disable the story in Vercel production, set
+  `STEWARD_LANDING_STORY_PREVIEW=false` and redeploy the web.
 - Authenticated visitors still redirect to `/app`. Signup-open, invitation-only
   and unavailable-auth states use the existing form destinations and messages.
-- `/pilot`, `/pilot/waitlist`, payment links and production settings are untouched.
-
-Do not enable production or change production configuration for review.
+- `/pilot`, `/pilot/waitlist` and payment links are independent of the story.
 
 ## Entirely local 3D, no service costs
 

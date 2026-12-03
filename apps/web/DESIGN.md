@@ -28,13 +28,12 @@ actions retain semantic outlines; controls inside tinted panels use the stronger
 alias and both dark branches. Shadows are disabled; the canonical themed scrim separates modals.
 The prototype is not normative for links, current-page semantics, focus or modal behavior.
 
-The incumbent shell remains the **production and local default**. Vercel preview deployments
-(`VERCEL_ENV=preview`) opt in automatically when `STEWARD_WORKSPACE_SHELL` is unset; this lets the owner
-review an isolated preview without changing production settings. Set `STEWARD_WORKSPACE_SHELL=quiet`
-on a local/preview **web process** to opt in explicitly, or `legacy` to force rollback in any environment.
+Quiet is the default on Vercel production and preview deployments when
+`STEWARD_WORKSPACE_SHELL` is unset. The incumbent shell remains the local default.
+Set `STEWARD_WORKSPACE_SHELL=quiet` on a local **web process** to opt in explicitly,
+or `legacy` to restore the incumbent shell in any environment.
 Restart/redeploy that web process after changing it. Unknown values fail closed to legacy.
 This is server-resolved per authenticated request, not a client-controlled auth/policy flag.
-No production environment is changed by this PR; enabling production still requires owner approval.
 
 This is an intentional staged transition: current screen components get compatibility tokens/controls,
 not fictional prototype data. Decision/work/public/depth redesigns follow separately. The public/access

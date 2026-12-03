@@ -38,6 +38,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe.each(routes)("%s loading boundary", (_name, segment, renderPage) => {
   it.each([undefined, "legacy", "unexpected"])("preserves deferred legacy rendering with shell=%s and no new route boundary", async (shell) => {
     vi.stubEnv("STEWARD_WORKSPACE_SHELL", shell);
+    if (shell === undefined) vi.stubEnv("VERCEL_ENV", undefined);
     // A segment loading file changes Next navigation even if its JSX is gated.
     expect(existsSync(new URL(`../app/app/${segment}/loading.tsx`, import.meta.url))).toBe(false);
     const rendering = renderPage();
