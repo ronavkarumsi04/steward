@@ -13,6 +13,7 @@ import { useLocale } from "./locale-provider";
 import { StatusPill } from "./ui";
 import { QuietRunRecord } from "./quiet-run-record";
 import { Icon } from "./icons";
+import { runTitle } from "@/lib/run-title";
 
 export function QuietRunDetail({ companyId, initial, task: initialTask = null, overview: initialOverview, observedAt, back }: { companyId: string; initial: RunDetail; task?: Task | null; overview: CompanyOverview | null; observedAt: number; back: string }) {
   const locale = useLocale();
@@ -103,8 +104,10 @@ export function QuietRunDetail({ companyId, initial, task: initialTask = null, o
   const latest = lastRecordedAt(detail);
   const current = [...detail.steps].reverse().find((step) => !step.finishedAt);
   const [firstLine = "", ...contextLines] = run.intent.split(/\r?\n/);
-  const title = firstLine.trim() || c.runDetails;
-  const instructions = contextLines.join("\n").trim();
+  const shortTitle = runTitle(firstLine);
+  const title = shortTitle || c.runDetails;
+  // A shortened heading keeps the whole instruction readable below it.
+  const instructions = (shortTitle && shortTitle !== firstLine.trim() ? run.intent : contextLines.join("\n")).trim();
   const goal = task?.goalId ? overview?.goals?.find((item) => item.id === task.goalId)?.title ?? c.unavailable : task ? c.noGoal : c.unavailable;
   const cancellation = run.status === "cancelled" ? c.cancelConfirmed : cancelState !== "idle" && !active ? `${statusLabel(locale, run.status)}. ${c.partial}` : cancelState === "requested" ? c.cancelRequested : cancelState === "uncertain" ? c.cancelUnknown : null;
   const time = (value: string | null) => value ? <time dateTime={value}>{date(value)}</time> : c.unavailable;
