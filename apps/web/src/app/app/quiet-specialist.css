@@ -95,17 +95,6 @@
   .q-specialist[data-surface="conversations"] .chat-directory { border: 0; padding: 0 0 16px; }
   .q-specialist[data-surface="conversations"] .chat-transcript { min-height: 480px; max-height: none; }
 }
-.q-specialist .q-finance-amount { display: inline-grid; gap: 4px; }
-.q-specialist .q-finance-provenance {
-  color: var(--muted);
-  font-size: max(12px, .875rem);
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: normal;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-
 @media (max-width: 767px) {
   .q-specialist .q-project-work-row { flex-direction: column; align-items: flex-start; }
   .q-specialist .q-project-work-row > .truncate { flex: none; width: 100%; overflow-wrap: break-word; }

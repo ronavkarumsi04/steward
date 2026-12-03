@@ -122,8 +122,29 @@ describe("specialist presentation parity", () => {
       ledger: [],
       aiUsage: [{ provider: "openai", model: "gpt-5", calls: 3, errors: 0, inputTokens: 1, outputTokens: 1, costUsd: spentUsd, spendBreakdown }],
     }));
-    expect(output.match(/Simulated · no real charge/g) ?? []).toHaveLength(simulatedUsd === 0 ? 0 : 4);
+    const totalsAndBudgets = output.slice(0, output.indexOf("q-finance-model-row"));
+    expect(totalsAndBudgets.match(/Simulated · no real charge/g) ?? []).toHaveLength(simulatedUsd === 0 ? 0 : 3);
     expect(output.match(/Unverified/g) ?? []).toHaveLength(unverifiedUsd === 0 ? 0 : 4);
+  });
+  it("labels a recorded simulated zero in a Quiet model row only", () => {
+    const row = { provider: "ollama", calls: 1, errors: 0, inputTokens: 2, outputTokens: 0, costUsd: 0 };
+    const props = {
+      companyId: "company",
+      budgets: [],
+      ledger: [],
+      aiUsage: [
+        { ...row, model: "test-preview-embedding", spendBreakdown: { realUsd: null, simulatedUsd: 0, unverifiedUsd: null } },
+        { ...row, model: "non-simulated-embedding", spendBreakdown: { realUsd: 0, simulatedUsd: null, unverifiedUsd: null } },
+        { ...row, model: "unknown-embedding", spendBreakdown: { realUsd: null, simulatedUsd: null, unverifiedUsd: 0 } },
+      ],
+    };
+    const quiet = html(createElement(FinanceCenter, { ...props, quiet: true }));
+    expect(quiet.match(/Simulated · no real charge/g)).toHaveLength(1);
+    expect(quiet).toMatch(/test-preview-embedding.*?<span>\$0\.0000<\/span><span[^>]*>Simulated · no real charge/);
+    expect(quiet).not.toContain("Unverified");
+    const legacy = html(createElement(FinanceCenter, props));
+    expect(legacy).toMatch(/test-preview-embedding.*?\$0\.0000/);
+    expect(legacy).not.toMatch(/Simulated|Unverified/);
   });
   it("does not turn absent lead values into a zero pipeline", () => {
     const snapshot = { leads: [], campaigns: [], outbound: [], outbox: [] } as unknown as GrowthSnapshot;

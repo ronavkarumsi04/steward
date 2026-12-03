@@ -121,6 +121,14 @@ describe("Quiet decision surfaces", () => {
     expect(html).not.toContain("$0.00");
     expect(get.mock.calls.some(([path]) => path.includes("companyId=company-1&days=30"))).toBe(true);
   });
+  it("discloses recorded simulated and unverified usage beside the Overview total", async () => {
+    const get = vi.fn(async (path: string) => path.includes("providers/usage") ? { usage: [
+      { costUsd: 0.0125, spendBreakdown: { realUsd: null, simulatedUsd: 0.0125, unverifiedUsd: null } },
+      { costUsd: 0.0025 },
+    ] } : path.includes("approvals") ? { approvals: [] } : { runs: [] });
+    const html = renderToStaticMarkup(await QuietOverview({ overview, locale: "en", api: { get } as never }));
+    expect(html).toMatch(/<p class="q-spend">.*?\$0\.015.*?\$0\.0125.*?Simulated · no real charge.*?\$0\.0025.*?Unverified.*?<\/p>/);
+  });
   it("does not let an expired pending record displace a request that can be decided", async () => {
     const get = vi.fn(async (path: string) => path.includes("approvals") ? { approvals: [
       { ...approval, id: "expired", action: "expired.action", expiresAt: "2000-01-01T00:00:00Z" },

@@ -11,6 +11,7 @@ import type { ApiClient } from "@/lib/api";
 import type { Approval, CompanyOverview, Run, UsageRow } from "@/lib/types";
 import { Ago, StatusPill } from "./ui";
 import { Icon } from "./icons";
+import { SpendAmount } from "./spend-amount";
 
 /** Failure is local to a section. Unknown usage never becomes a fabricated zero. */
 export async function QuietOverview({ overview, api, locale }: { overview: CompanyOverview; api: ApiClient; locale: Locale }) {
@@ -26,7 +27,8 @@ export async function QuietOverview({ overview, api, locale }: { overview: Compa
   const requests = queue.status === "fulfilled" ? queue.value.approvals : [];
   const contexts = await loadApprovalContext(api, company.id, requests);
   const decision = mostUrgent(requests.filter((approval) => approvalRowState(approval, contexts[approval.id], locale, now).open));
-  const spend = usage.status === "fulfilled" ? usage.value.usage.reduce((sum, row) => sum + row.costUsd, 0) : null;
+  const usageRows = usage.status === "fulfilled" ? usage.value.usage : [];
+  const spend = recordedUsd(usage.status === "fulfilled" ? usageRows.reduce((sum, row) => sum + row.costUsd, 0) : null, locale);
   const budget = budgets.find((b) => b.category === "ai") ?? budgets.find((b) => b.category === "total");
   const profile = overview.profile?.profile;
   const failure = <p className="q-notice">{c.loadError} <Link href={base} className="q-link">{c.retry}</Link></p>;
@@ -46,7 +48,7 @@ export async function QuietOverview({ overview, api, locale }: { overview: Compa
         {work.status === "rejected" ? failure : work.value.runs.length === 0 ? <div className="q-empty"><h3>{c.noWork}</h3><p>{c.noWorkHint}</p></div> : <><p className="q-caption">{c.recent}</p><ul className="q-work-list">{work.value.runs.map((run) => <li key={run.id}><Link href={`${base}/runs/${run.id}`} className="q-work-row"><Icon.Runs size={18} /><div className="q-grow"><strong>{runTitle(run.intent) || run.id}</strong><span>{agents.find((a) => a.id === run.agentId)?.name ?? c.noAgent} · {c.runCost}: {recordedUsd(runCostValue(run), locale) ?? c.unavailable} USD</span></div><div className="q-row-end"><StatusPill status={run.status} label={statusLabel(locale, run.status)} /><Ago iso={run.finishedAt ?? run.startedAt ?? run.createdAt} locale={locale} /></div></Link></li>)}</ul></>}
       </section>
     </div><aside className="q-overview-aside">
-      <section><h2>{c.spend}</h2><p className="q-spend">{recordedUsd(spend, locale) ?? c.unavailable}</p><p>{c.spendHint}</p>{usage.status === "rejected" && <Link className="q-link" href={base}>{c.retry}</Link>}
+      <section><h2>{c.spend}</h2><p className="q-spend">{spend === null ? c.unavailable : <SpendAmount value={spend} rows={usageRows.map((row) => ({ cost: row.costUsd, spendBreakdown: row.spendBreakdown }))} locale={locale} />}</p><p>{c.spendHint}</p>{usage.status === "rejected" && <Link className="q-link" href={base}>{c.retry}</Link>}
         <div className="q-budget"><h3>{c.budget}</h3>{budget ? <p>{recordedUsd(budget.limitUsd, locale)} USD · {budget.category} · {budget.period}</p> : <p>{c.noBudget}</p>}<p>{c.budgetHint}</p></div>
       </section>
       <section><div className="q-section-heading"><h2>{c.team}</h2><Link className="q-link" href={`${base}/agents`}>{c.allTeam}</Link></div>{agents.length ? <ul className="q-team-list">{agents.slice(0, 5).map((agent) => <li key={agent.id}><Icon.Agents size={17} /><div><strong>{agent.name}</strong><span>{agent.enabled ? c.enabled : c.disabled} · {agent.kind}</span></div></li>)}</ul> : <p>{c.noTeam}</p>}</section>
