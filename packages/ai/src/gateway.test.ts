@@ -90,6 +90,13 @@ const request = (maxTokens?: number): Omit<ChatRequest, "model"> => ({
 });
 
 describe("AIGateway reasoning-budget recovery", () => {
+  it.each([true, false])("records the credential's simulation status (%s)", async (simulated) => {
+    const selected = { ...credential("selected", 100), simulated };
+    const { gateway, records } = setup(new Map([[selected.id, [response({ text: "done", finishReason: "stop" })]]]), [selected]);
+    await gateway.chat(request(), { policy });
+    expect(records).toMatchObject([{ credentialId: selected.id, simulated }]);
+  });
+
   it("retries reasoning-only length responses with a raised maxTokens and records both attempts", async () => {
     const { gateway, records, adapters } = setup(
       new Map([

@@ -9,6 +9,7 @@ export interface BudgetStatus {
   period: string;
   limitUsd: number;
   spentUsd: number;
+  spendBreakdown: { realUsd: number | null; simulatedUsd: number | null; unverifiedUsd: number | null };
   reservedUsd: number;
   remainingUsd: number;
   softThresholdPct: number;
@@ -53,21 +54,30 @@ export class BudgetService {
     const month = periodKey("monthly");
     const dayStart = new Date();
     dayStart.setUTCHours(0, 0, 0, 0);
-    const spentExpr = b.period === "daily"
-      ? sql<string>`coalesce(sum(case when ${budgetLedger.kind} in ('charge','settle') and ${budgetLedger.createdAt} >= ${dayStart} then ${budgetLedger.amountUsd} else 0 end),0)::text`
-      : sql<string>`coalesce(sum(case when ${budgetLedger.kind} in ('charge','settle') and ${budgetLedger.periodKey} = ${month} then ${budgetLedger.amountUsd} else 0 end),0)::text`;
+    const inPeriod = b.period === "daily" ? sql`${budgetLedger.createdAt} >= ${dayStart}` : eq(budgetLedger.periodKey, month);
+    const charge = sql`${budgetLedger.kind} in ('charge','settle') and ${inPeriod}`;
+    const spentFor = (attribution: ReturnType<typeof sql>) =>
+      sql<string | null>`(sum(${budgetLedger.amountUsd}) filter (where ${charge} and ${attribution}))::text`;
     const [sums] = await tx
       .select({
-        spent: spentExpr,
+        spent: sql<string>`coalesce(sum(${budgetLedger.amountUsd}) filter (where ${charge}),0)::text`,
+        real: spentFor(sql`${budgetLedger.simulated} is false`),
+        simulated: spentFor(sql`${budgetLedger.simulated} is true`),
+        unverified: spentFor(sql`${budgetLedger.simulated} is null`),
         reserved: sql<string>`coalesce(sum(case when ${budgetLedger.kind}='reserve' then ${budgetLedger.amountUsd} when ${budgetLedger.kind} in ('release','settle') then -${budgetLedger.amountUsd} else 0 end),0)::text`,
       })
       .from(budgetLedger)
       .where(and(eq(budgetLedger.organizationId, scope.organizationId), eq(budgetLedger.companyId, scope.companyId!), b.category === "total" ? undefined : eq(budgetLedger.category, b.category)));
     const limit = Number(b.limitUsd);
     const spent = Number(sums?.spent ?? 0);
+    const spendBreakdown = {
+      realUsd: sums?.real == null ? null : Number(sums.real),
+      simulatedUsd: sums?.simulated == null ? null : Number(sums.simulated),
+      unverifiedUsd: sums?.unverified == null ? null : Number(sums.unverified),
+    };
     const reserved = Math.max(0, Number(sums?.reserved ?? 0));
     const remaining = limit - spent - reserved;
-    return { category: b.category as BudgetCategory, period: b.period, limitUsd: limit, spentUsd: spent, reservedUsd: reserved, remainingUsd: remaining, softThresholdPct: b.softThresholdPct, hardStop: b.hardStop, exhausted: remaining <= 0, overSoftThreshold: limit > 0 && (spent + reserved) / limit >= b.softThresholdPct / 100 };
+    return { category: b.category as BudgetCategory, period: b.period, limitUsd: limit, spentUsd: spent, spendBreakdown, reservedUsd: reserved, remainingUsd: remaining, softThresholdPct: b.softThresholdPct, hardStop: b.hardStop, exhausted: remaining <= 0, overSoftThreshold: limit > 0 && (spent + reserved) / limit >= b.softThresholdPct / 100 };
   }
 
   /** Throws when a hard-stop budget (category or total) cannot absorb `amountUsd`. */
@@ -80,10 +90,10 @@ export class BudgetService {
     return statuses.filter((s) => s.category === category || s.category === "total");
   }
 
-  async charge(scope: TenantScope, category: BudgetCategory, amountUsd: number, ref: { refType?: string; refId?: string } = {}) {
+  async charge(scope: TenantScope, category: BudgetCategory, amountUsd: number, ref: { refType?: string; refId?: string; simulated?: boolean } = {}) {
     if (amountUsd <= 0) return;
     await this.db.transaction(async (tx) => {
-      await tx.insert(budgetLedger).values({ organizationId: scope.organizationId, companyId: scope.companyId!, category, amountUsd: amountUsd.toFixed(6), kind: "charge", refType: ref.refType, refId: ref.refId, periodKey: periodKey("monthly") });
+      await tx.insert(budgetLedger).values({ organizationId: scope.organizationId, companyId: scope.companyId!, category, amountUsd: amountUsd.toFixed(6), kind: "charge", refType: ref.refType, refId: ref.refId, simulated: ref.simulated, periodKey: periodKey("monthly") });
       const statuses = await this.list(scope, tx);
       for (const s of statuses) {
         if (s.category !== category && s.category !== "total") continue;

@@ -238,6 +238,25 @@ describe("core services (postgres)", () => {
     expect(evs2.map((e) => e.type)).toContain("budget.exhausted");
   });
 
+  d("keeps simulated, real and unattributed charges separate in budgets and the ledger", async () => {
+    const reg = await new AuthService(db).register({ email: `spend-${uniq()}@example.com`, password: "correct horse battery", name: "Owner" });
+    const org: TenantScope = { organizationId: reg.organization.id, userId: reg.user.id, role: "owner", actor: { type: "user", userId: reg.user.id } };
+    const company = await new CompanyService(db).create(org, { name: "Finance attribution" });
+    const scope = { ...org, companyId: company.id };
+    const budgets = new BudgetService(db);
+    await budgets.set(scope, { category: "total", limitUsd: 100 });
+    await budgets.set(scope, { category: "ai", period: "daily", limitUsd: 100 });
+    await budgets.charge(scope, "ai", 3, { simulated: true });
+    await budgets.charge(scope, "ai", 4, { simulated: false });
+    await budgets.charge(scope, "ai", 2);
+    const statuses = await budgets.list(scope);
+    for (const budget of [statuses.find((b) => b.category === "total" && b.period === "monthly"), statuses.find((b) => b.category === "ai" && b.period === "daily")]) {
+      expect(budget).toMatchObject({ spentUsd: 9, remainingUsd: 91, spendBreakdown: { realUsd: 4, simulatedUsd: 3, unverifiedUsd: 2 } });
+    }
+    const ledger = await budgets.ledger(scope);
+    expect(ledger.map((row) => [Number(row.amountUsd), row.simulated]).sort()).toEqual([[2, null], [3, true], [4, false]]);
+  });
+
   d("integrations are company-scoped, inherited read-only and redact inherited webhook URLs", async () => {
     const auth = new AuthService(db);
     const suffix = uniq();

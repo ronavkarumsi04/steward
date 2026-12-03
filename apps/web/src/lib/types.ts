@@ -67,11 +67,17 @@ export interface Agent {
   maxIterations: number;
   budgetUsdPerRun: string | null;
 }
+export interface SpendBreakdown {
+  realUsd: number | null;
+  simulatedUsd: number | null;
+  unverifiedUsd: number | null;
+}
 export interface Budget {
   category: "ai" | "infra" | "ads" | "messaging" | "payments" | "total";
   period: string;
   limitUsd: number;
   spentUsd: number;
+  spendBreakdown?: SpendBreakdown;
   reservedUsd: number;
   remainingUsd: number;
   softThresholdPct: number;
@@ -84,6 +90,7 @@ export interface BudgetLedgerEntry {
   category: Budget["category"];
   amountUsd: string;
   kind: "reserve" | "settle" | "release" | "charge";
+  simulated?: boolean | null;
   refType: string | null;
   refId: string | null;
   periodKey: string;
@@ -524,6 +531,7 @@ export interface ProviderCredential {
   lastError: string | null;
   enabled: boolean;
   priority: number;
+  simulated?: boolean;
 }
 export interface ProviderModel {
   credentialId: string;
@@ -563,6 +571,7 @@ export interface UsageRow {
   model: string;
   calls: number;
   costUsd: number;
+  spendBreakdown?: SpendBreakdown;
   inputTokens: number;
   outputTokens: number;
   errors: number;

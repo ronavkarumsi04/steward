@@ -75,10 +75,13 @@ describe("Quiet connections", () => {
 
 describe("Quiet providers and safe failures", () => {
   it("does not invent zero spend for an empty ledger or redisplay credentials/errors", () => {
-    const provider = { id: "provider", label: "Test provider", providerType: "openai", secretLast4: "S3CR", authMethod: "api_key", status: "error", enabled: true, priority: 100, lastError: "SECRET_ERROR" } as ProviderCredential;
+    const provider = { id: "provider", label: "Test provider", providerType: "openai", secretLast4: "S3CR", authMethod: "api_key", status: "error", enabled: true, priority: 100, lastError: "SECRET_ERROR", simulated: true } as ProviderCredential;
     const output = html(createElement(ProvidersPanel, { quiet: true, orgId: "org", providers: [provider], types: [], models: [], usage: [], devices: [], isAdmin: false }));
     expect(output).toContain("Usage · last 30 days · Cost: Not available");
     expect(output).toContain("Credential stored");
+    expect(output).toContain("Simulated · no real charges");
+    expect(output).toContain("Model discovery");
+    expect(output).not.toContain("Available models (0)");
     for (const forbidden of ["$0.0000", "S3CR", "SECRET_ERROR", "Add and test"]) expect(output).not.toContain(forbidden);
   });
   it("retains providers when optional model, ledger and companion reads fail", async () => {
