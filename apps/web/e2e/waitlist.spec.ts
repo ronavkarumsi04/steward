@@ -2,6 +2,19 @@ import { mkdir } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { PASSWORD, networkSettled, watchErrors } from "./session";
 
+test("pilot waitlist sends valid campaign tags and drops invalid ones", async ({ page }) => {
+  const errors = watchErrors(page);
+  const email = `waitlist-utm-${Date.now()}@example.com`;
+  await page.goto("/pilot/waitlist?utm_source=%20LinkedIn%20&utm_medium=one%40example.com&utm_campaign=waitlist_launch");
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  const request = page.waitForRequest((req) => req.method() === "POST" && new URL(req.url()).pathname === "/api/v1/waitlist");
+  await page.getByRole("button", { name: "Join the waitlist" }).click();
+  expect((await request).postDataJSON()).toEqual({ email, name: "", note: "", utm_source: "linkedin", utm_campaign: "waitlist_launch" });
+  await expect(page.getByRole("heading", { name: "You're on the list" })).toBeVisible();
+  await networkSettled(page);
+  expect(errors).toEqual([]);
+});
+
 test("closed signup → waitlist → operator admission → founder registration", async ({ page, browser }) => {
   test.skip(process.env.E2E_WAITLIST !== "1", "Requires a closed-signup stack and E2E_OPERATOR_EMAIL / E2E_OPERATOR_PASSWORD");
   const operatorEmail = process.env.E2E_OPERATOR_EMAIL;

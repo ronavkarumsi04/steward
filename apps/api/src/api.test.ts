@@ -71,7 +71,7 @@ describe("capped signup and waitlist", () => {
     expect((await privacy.exportUser(owner.userId)).data.waitlist_entries).toEqual([]);
     const linkedEmail = `old-export-${uniq()}@example.com`;
     const unrelatedEmail = `other-export-${uniq()}@example.com`;
-    await signup.join({ email: owner.email.toUpperCase(), name: "Founder", note: "Research studio" }, "closed");
+    await signup.join({ email: owner.email.toUpperCase(), name: "Founder", note: "Research studio", utm_source: "linkedin" }, "closed");
     await signup.join({ email: linkedEmail }, "capped");
     await signup.join({ email: unrelatedEmail }, "closed");
     const linked = await entry(linkedEmail);
@@ -81,8 +81,8 @@ describe("capped signup and waitlist", () => {
     const exported = await privacy.exportUser(owner.userId);
     expect(exported.data.waitlist_entries).toHaveLength(2);
     expect(exported.data.waitlist_entries).toEqual(expect.arrayContaining([
-      { email: owner.email, name: "Founder", note: "Research studio", reason: "closed", createdAt: expect.any(Date), admittedAt: null, registeredAt: null },
-      { email: linkedEmail, name: null, note: null, reason: "capped", createdAt: expect.any(Date), admittedAt: expect.any(Date), registeredAt: expect.any(Date) },
+      { email: owner.email, name: "Founder", note: "Research studio", utm_source: "linkedin", utm_medium: null, utm_campaign: null, reason: "closed", createdAt: expect.any(Date), admittedAt: null, registeredAt: null },
+      { email: linkedEmail, name: null, note: null, utm_source: null, utm_medium: null, utm_campaign: null, reason: "capped", createdAt: expect.any(Date), admittedAt: expect.any(Date), registeredAt: expect.any(Date) },
     ]));
     expect(exported.manifest.included.waitlist_entries).toBe(2);
     expect(exported.manifest.counts.tables).toBe(Object.keys(exported.data).length);
@@ -212,6 +212,29 @@ describe("capped signup and waitlist", () => {
     expect((await api().json("POST", "/waitlist", { email }, ip)).status).toBe(429);
     expect((await api().json("POST", "/waitlist", { email }, { "x-forwarded-for": "192.0.2.72" })).status).toBe(202);
     expect((await api().json("POST", "/auth/password/forgot", { email }, ip)).status).toBe(202);
+  });
+
+  d("keeps the first waitlist attribution for tagged and untagged emails", async () => {
+    const op = await operator();
+    const api = instance();
+    const tagged = `tagged-wait-${uniq()}@example.com`;
+    const untagged = `untagged-wait-${uniq()}@example.com`;
+    const tags = { utm_source: " LinkedIn ", utm_medium: "SOCIAL", utm_campaign: "waitlist_launch" };
+    const ok = { status: 202, body: { ok: true } };
+    expect(await api().json("POST", "/waitlist", { email: tagged.toUpperCase(), ...tags })).toEqual(ok);
+    expect(await api().json("POST", "/waitlist", { email: tagged, utm_source: "x", utm_medium: "community", utm_campaign: "another_launch" })).toEqual(ok);
+    expect(await api().json("POST", "/waitlist", { email: untagged })).toEqual(ok);
+    expect(await api().json("POST", "/waitlist", { email: untagged, ...tags })).toEqual(ok);
+    expect(await api().json("POST", "/waitlist", { email: tagged, utm_source: "someone@example.com" })).toMatchObject({ status: 422 });
+    expect(await api().json("POST", "/waitlist", { email: tagged, utm_medium: "a".repeat(81) })).toMatchObject({ status: 422 });
+
+    const listed = await api(op.api.token).json<{ entries: Array<{ email: string }> }>("GET", "/admin/waitlist");
+    expect(listed.body.entries.filter((entry) => entry.email === tagged)).toEqual([
+      expect.objectContaining({ utm_source: "linkedin", utm_medium: "social", utm_campaign: "waitlist_launch" }),
+    ]);
+    expect(listed.body.entries.filter((entry) => entry.email === untagged)).toEqual([
+      expect.objectContaining({ utm_source: null, utm_medium: null, utm_campaign: null }),
+    ]);
   });
 
   d("restricts admin routes and lists pending/admitted/registered without token hashes", async () => {

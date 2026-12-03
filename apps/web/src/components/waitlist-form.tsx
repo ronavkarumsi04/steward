@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import type { WaitlistAttribution } from "@steward/schema";
 import { ApiError, browserApi } from "@/lib/api";
 
 export function WaitlistConfirmation() {
@@ -16,7 +17,7 @@ export function WaitlistConfirmation() {
   );
 }
 
-export function WaitlistForm({ state }: { state: "closed" | "capped" | "pilot" }) {
+export function WaitlistForm({ state, attribution }: { state: "closed" | "capped" | "pilot"; attribution?: WaitlistAttribution }) {
   const [busy, setBusy] = useState(false);
   const [joined, setJoined] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function WaitlistForm({ state }: { state: "closed" | "capped" | "pilot" }
     setBusy(true);
     setError(null);
     try {
-      await browserApi.post("/waitlist", { email: String(data.get("email")), name: String(data.get("name") ?? ""), note: String(data.get("note") ?? "") });
+      await browserApi.post("/waitlist", { email: String(data.get("email")), name: String(data.get("name") ?? ""), note: String(data.get("note") ?? ""), ...attribution });
       setJoined(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.code === "rate_limited" ? "Too many attempts. Please wait a few minutes and try again." : err.message : "We couldn't join the waitlist right now. Please try again.");
