@@ -128,6 +128,7 @@ describe("Quiet work surfaces", () => {
     const html = renderToStaticMarkup(createElement(QuietRunDetail, { companyId: "company", initial: { ...detail, run: { ...detail.run, intent } }, overview, observedAt: Date.parse(at), back: "/app/c/company/runs" }));
     expect(html).toMatch(/<h1[^>]*>Write a careful and thorough summary of every customer conversation from the…<\/h1>/);
     expect(html).toContain("including refunds and churn reasons\n1. Group by theme.");
+    expect(html.indexOf("q-run-heading-meta")).toBeLessThan(html.indexOf("q-run-context"));
   });
   it("preserves a short recorded constraint after a leading newline", () => {
     const html = renderToStaticMarkup(createElement(QuietRunDetail, { companyId: "company", initial: { ...detail, run: { ...detail.run, intent: "\nDo not send." } }, overview, observedAt: Date.parse(at), back: "/app/c/company/runs" }));

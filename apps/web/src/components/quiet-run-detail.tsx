@@ -113,7 +113,7 @@ export function QuietRunDetail({ companyId, initial, task: initialTask = null, o
   const time = (value: string | null) => value ? <time dateTime={value}>{date(value)}</time> : c.unavailable;
   return <div className="q-decision-page q-run-page">
     <Link className="q-link q-run-back" href={back}>{c.back}</Link>
-    <header className="q-page-heading"><div><h1 ref={heading} tabIndex={-1}>{title}</h1>{instructions && <p className="q-prose q-run-context"><span>{c.instructions}</span>{instructions}</p>}<div className="q-run-heading-meta"><StatusPill status={run.status} label={statusLabel(locale, run.status)} /><span>{agent?.name ?? c.unavailable}</span><span>{c.started}: {time(run.startedAt)}</span></div></div></header>
+    <header className="q-page-heading"><div><h1 ref={heading} tabIndex={-1}>{title}</h1><div className="q-run-heading-meta"><StatusPill status={run.status} label={statusLabel(locale, run.status)} /><span>{agent?.name ?? c.unavailable}</span><span>{c.started}: {time(run.startedAt)}</span></div>{instructions && <p className="q-prose q-run-context"><span>{c.instructions}</span>{instructions}</p>}</div></header>
     {cancellation && <p ref={outcome} tabIndex={-1} role="status" className="q-notice">{cancellation}</p>}
     {failed && <p role="alert" className="q-notice">{c.refreshFailed}</p>}
     {runCostCompatibility(run, locale) && <p className="q-notice" role="status">{runCostCompatibility(run, locale)}</p>}
