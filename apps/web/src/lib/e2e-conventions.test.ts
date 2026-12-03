@@ -54,6 +54,7 @@ const SUITE_FILES = [
   "quiet-desktop-rail.spec.ts",
   "quiet-mobile-nav.spec.ts",
   "quiet-recheck.spec.ts",
+  "quiet-section-history.spec.ts",
   SEAM,
   "session.ts",
   "site-studio.spec.ts",
