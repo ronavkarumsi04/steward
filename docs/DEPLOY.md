@@ -545,7 +545,8 @@ records of processing, admin access, backup/DR).
 - [ ] `/legal` loads, and the Terms, Privacy, AUP and DPA render without unresolved `{{placeholders}}`
 - [ ] `LEGAL_*` variables set so the documents name the real operator, contact channel, hosting region and subprocessors
 - [ ] Support and privacy pages show the intended mailbox. Steward defaults to `stewardhq.support@gmail.com`;
-  set `LEGAL_CONTACT_EMAIL` explicitly if a different operator runs the deployment, then rebuild the web.
+  if a different operator runs the deployment, set `LEGAL_CONTACT_EMAIL` in `.env` and run
+  `docker compose --profile app up -d --build --no-deps web` to rebuild the prerendered legal pages.
 - [ ] `/legal/subprocessors` lists only vendors this deployment actually uses
 - [ ] Registration requires the clickwrap and `agreements` rows are written with version, timestamp and IP
 - [ ] `/app/account` exports your own data and `/app/org/<id>/privacy` exports the organization's data (check the manifest lists the exclusions)

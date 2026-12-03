@@ -63,8 +63,20 @@ describe("build environment", () => {
     expect(declared.has("STEWARD_PUBLIC_PREVIEW")).toBe(true);
   });
 
-  it("hashes the legal contact override for prerendered support and privacy pages", () => {
-    expect(buildTaskEnv().has("LEGAL_CONTACT_EMAIL")).toBe(true);
+  it("hashes the legal overrides and forwards them through the Compose web build", () => {
+    expect(buildTaskEnv().has("LEGAL_*")).toBe(true);
+    const compose = readFileSync(path.join(repoRoot, "docker-compose.yml"), "utf8");
+    const dockerfile = readFileSync(path.join(repoRoot, "infra/docker/web.Dockerfile"), "utf8");
+    const legalSources = ["config.ts", "subprocessors.ts"].map((file) =>
+      readFileSync(path.join(repoRoot, "packages/legal/src", file), "utf8"),
+    ).join("\n");
+    const legalVars = new Set(Array.from(legalSources.matchAll(/\b(?:source|env)\.(LEGAL_[A-Z_]+)/g), ([, name]) => name));
+    expect(legalVars.has("LEGAL_CONTACT_EMAIL")).toBe(true);
+    expect(compose).toMatch(/args:\n\s+<<: \*web-legal-env/);
+    for (const name of legalVars) {
+      expect(compose).toContain(`${name}: \${${name}:-`);
+      expect(dockerfile).toContain(`ARG ${name}\n`);
+    }
   });
 
   it("declares every variable the build-critical files read in turbo.json's build task", () => {
