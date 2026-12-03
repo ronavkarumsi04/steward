@@ -80,6 +80,55 @@ psql "$SCRATCH_URL" -c "select count(*) from sessions where expires_at > now();"
 A credential row that fails to decrypt means the master key does not match the data — stop and fix that
 before promoting the restore, because the app will fail on the first provider call.
 
+### Restore and verify self-hosted Temporal (PostgreSQL)
+
+Confirm the deployed persistence backend, PostgreSQL major version, Temporal server version, database
+names, and namespace before using this procedure. The commands below use the Compose database names
+and SQL plugin (`postgres12`). Use the source PostgreSQL major version and the same Temporal server
+version, preferably pinned to the source image digest. Restore into a new isolated Docker network with
+no published ports, no application processes or workers, and no connection to production services.
+
+```bash
+# Set POSTGRES_IMAGE and TEMPORAL_IMAGE to the matching images, and set both archive paths.
+# Use unique scratch names if running more than one drill.
+set -eu
+docker network create --internal temporal-dr
+docker run -d --name temporal-dr-postgres --network temporal-dr \
+  -e POSTGRES_USER=scratch -e POSTGRES_PASSWORD=scratch-only -e POSTGRES_DB=postgres \
+  "$POSTGRES_IMAGE"
+
+# Wait until pg_isready reports accepting connections over TCP; retry before continuing.
+docker exec temporal-dr-postgres pg_isready -h 127.0.0.1 -U scratch -d postgres
+docker exec temporal-dr-postgres createdb -U scratch temporal
+docker exec temporal-dr-postgres createdb -U scratch temporal_visibility
+docker exec -i temporal-dr-postgres pg_restore --exit-on-error --no-owner --no-privileges \
+  -U scratch -d temporal < "$TEMPORAL_DUMP"
+docker exec -i temporal-dr-postgres pg_restore --exit-on-error --no-owner --no-privileges \
+  -U scratch -d temporal_visibility < "$TEMPORAL_VISIBILITY_DUMP"
+
+# Start only after both restores succeed; don't initialize, upgrade, or re-create the namespace.
+docker run -d --name temporal-dr-server --network temporal-dr \
+  -e DB=postgres12 -e DB_PORT=5432 -e POSTGRES_SEEDS=temporal-dr-postgres \
+  -e POSTGRES_USER=scratch -e POSTGRES_PWD=scratch-only \
+  -e DBNAME=temporal -e VISIBILITY_DBNAME=temporal_visibility \
+  -e SKIP_SCHEMA_SETUP=true -e SKIP_DEFAULT_NAMESPACE_CREATION=true "$TEMPORAL_IMAGE"
+
+# Wait for SERVING before querying workflows.
+docker exec temporal-dr-server temporal operator cluster health --address temporal-dr-server:7233
+docker exec temporal-dr-server temporal workflow count --address temporal-dr-server:7233 \
+  --namespace "$TEMPORAL_NAMESPACE" --output json
+docker exec temporal-dr-server temporal workflow list --address temporal-dr-server:7233 \
+  --namespace "$TEMPORAL_NAMESPACE" --query "WorkflowId = '$WORKFLOW_ID'" --output json
+docker exec temporal-dr-server temporal workflow show --address temporal-dr-server:7233 \
+  --namespace "$TEMPORAL_NAMESPACE" --workflow-id "$WORKFLOW_ID" --run-id "$RUN_ID" --output json
+```
+
+Compare visibility counts at the backup cutoff and sample completed workflow IDs, run IDs, and history
+event counts and sequences against the source captured for that cutoff. Investigate differences, including
+retention expiry and workflows created or completed between the two live dumps. A production history
+export alone is not a persistence backup or a restore test. Record only redacted evidence, then remove
+the scratch server, database (including its volume), and network.
+
 ## 5. Restore test (quarterly)
 
 1. Restore the most recent backup into a scratch database.
@@ -87,7 +136,8 @@ before promoting the restore, because the app will fail on the first provider ca
 3. Start the API against it with `RUN_MIGRATIONS_ON_START=false` and sign in with a known account.
 4. Open one company, one conversation, and one run detail page; confirm the audit trail renders.
 5. Try one provider call with a restored credential to prove the master key matches.
-6. Record the date, the backup used, the time taken and scope of the drill, and any surprises in this file.
+6. Restore Temporal persistence in isolation and verify the workflow histories as above.
+7. Record the date, the backup used, the time taken and scope of the drill, and any surprises in this file.
    A scratch database import time is not full service RTO: include artifacts, key recovery, Temporal,
    application boot, integrations and hosted validation before reporting a service recovery time.
 
