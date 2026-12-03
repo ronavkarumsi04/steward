@@ -42,6 +42,7 @@ describe("Quiet depth boundaries", () => {
     expect(html).toContain("Your membership does not allow access");
     expect(html).not.toContain("private server detail");
     expect(html).not.toContain("No agents in this view");
+    expect(html).not.toContain("Delegate work");
     expect(get.mock.calls.every(([path]) => path.startsWith("/companies/north/" ) || path === "/companies/north")).toBe(true);
   });
   it("does not call a missing schedule read an empty schedule list", async () => {
@@ -55,6 +56,16 @@ describe("Quiet depth boundaries", () => {
     expect(html).toContain("could not be loaded");
     expect(html).not.toContain("No schedules yet");
     expect(html).toContain("No agents in this view");
+  });
+  it.each(["viewer", "member"])("offers delegation only to writable Team memberships (%s)", async (role) => {
+    get.mockImplementation(async (path: string) => {
+      if (path.endsWith("/agents")) return { agents: [], defaultAllowlists: {} };
+      if (path.endsWith("/schedules")) return { schedules: [] };
+      if (path.includes("/runs?")) return { runs: [] };
+      return { role, company: { settings: {} } };
+    });
+    const html = markup(await QuietTeam({ companyId: "north", api, locale: "en" }));
+    expect(html.includes('href="/app/c/north/tasks#delegate-work"')).toBe(role === "member");
   });
   it("fails knowledge closed if membership or scope context is missing", async () => {
     get.mockRejectedValue(new Error("database secret"));
