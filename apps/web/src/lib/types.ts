@@ -531,12 +531,11 @@ export interface ProviderCredential {
   lastError: string | null;
   enabled: boolean;
   priority: number;
-  simulated?: boolean;
 }
 export interface ProviderModel {
   credentialId: string;
   provider: string;
-  model: ModelInfo;
+  model: ModelInfo & { simulated?: boolean };
   healthy: boolean;
 }
 export interface IntegrationCatalogEntry {

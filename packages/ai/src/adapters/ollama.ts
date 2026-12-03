@@ -1,6 +1,5 @@
-import type { ModelInfo } from "@steward/schema";
-import { fetchJson } from "../http.js";
-import type { ProviderCredential } from "../types.js";
+import { fetchJson, fetchJsonWithSimulation } from "../http.js";
+import type { DiscoveredModel, ProviderCredential } from "../types.js";
 import { OpenAICompatibleAdapter } from "./openai-compatible.js";
 
 /** Ollama speaks the OpenAI protocol under /v1, but exposes richer metadata through its native API. */
@@ -13,9 +12,9 @@ export class OllamaAdapter extends OpenAICompatibleAdapter {
     this.nativeBase = root;
   }
 
-  override async listModels(): Promise<ModelInfo[]> {
-    const tags = await fetchJson<{ models?: Array<{ name: string; details?: { family?: string; parameter_size?: string } }> }>(this.type, `${this.nativeBase}/api/tags`, { headers: this.headers, timeoutMs: 10_000 });
-    const out: ModelInfo[] = [];
+  override async listModels(): Promise<DiscoveredModel[]> {
+    const { body: tags, simulated } = await fetchJsonWithSimulation<{ models?: Array<{ name: string; details?: { family?: string; parameter_size?: string } }> }>(this.type, `${this.nativeBase}/api/tags`, { headers: this.headers, timeoutMs: 10_000 });
+    const out: DiscoveredModel[] = [];
     for (const m of tags.models ?? []) {
       let ctx = 8_192;
       let caps: string[] = [];
@@ -37,6 +36,7 @@ export class OllamaAdapter extends OpenAICompatibleAdapter {
         tier: "standard",
         deprecated: false,
         local: true,
+        simulated,
         capabilities: {
           contextWindow: ctx,
           inputModalities: caps.includes("vision") ? ["text", "image"] : ["text"],

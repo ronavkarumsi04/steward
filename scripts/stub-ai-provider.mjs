@@ -4,7 +4,8 @@
  *
  * Lets the full stack (API + worker + agent runtime) run end-to-end with zero external AI
  * credentials: it implements the OpenAI wire protocol (/v1/models, /v1/chat/completions with
- * streaming, /v1/embeddings) and replies with deterministic content and 1536-dim embeddings.
+ * streaming, /v1/embeddings), Ollama model discovery (/api/tags and /api/show), and replies with
+ * deterministic content and 1536-dim embeddings.
  *
  * Usage:
  *   node scripts/stub-ai-provider.mjs [port]        # default port 4599
@@ -13,6 +14,8 @@
  *   POST /api/v1/orgs/:orgId/providers
  *   { "providerType": "openai", "label": "Local stub", "secret": "stub-local-key",
  *     "baseUrl": "http://127.0.0.1:4599/v1" }
+ *
+ * Ollama can use the same base URL without a key.
  */
 import { createServer } from "node:http";
 
@@ -21,6 +24,8 @@ const KEY = process.env.STUB_AI_KEY ?? "stub-local-key";
 const EMBED_DIM = 1536;
 const CHAT_MODEL = "steward-local-1";
 const EMBED_MODEL = "text-embedding-3-small";
+const MODELS = [CHAT_MODEL, "gpt-5", "gpt-5-nano", EMBED_MODEL];
+const SIMULATED = { steward_simulated: true };
 
 /** Deterministic bag-of-words embedding so identical text yields identical vectors. */
 function embed(text) {
@@ -68,20 +73,39 @@ function minimalFromSchema(schema) {
 }
 
 const server = createServer((req, res) => {
+  res.setHeader("x-steward-simulated", "1");
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
     const path = (req.url ?? "/").split("?")[0];
+    const ollamaPath = path.startsWith("/ollama/") ? path.slice("/ollama".length) : path;
+    const ollamaTags = req.method === "GET" && ollamaPath === "/api/tags";
+    const ollamaShow = req.method === "POST" && ollamaPath === "/api/show";
+    const ollamaInference = req.method === "POST" && (ollamaPath === "/v1/chat/completions" || ollamaPath === "/v1/embeddings");
+    const authorization = req.headers.authorization;
+    const keylessOllamaRoute = authorization === undefined && (ollamaTags || ollamaShow || ollamaInference);
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
+      res.end(JSON.stringify({ ...body, ...SIMULATED }));
     };
-    if (KEY && req.headers.authorization !== `Bearer ${KEY}`) {
+    if (KEY && !keylessOllamaRoute && authorization !== `Bearer ${KEY}`) {
       return json(401, { error: { message: "Invalid API key (expected the stub provider key)", type: "invalid_request_error" } });
     }
 
     if (path.endsWith("/models")) {
-      return json(200, { object: "list", data: [CHAT_MODEL, "gpt-5", "gpt-5-nano", EMBED_MODEL].map((id) => ({ id, object: "model", owned_by: "steward-stub" })) });
+      return json(200, { object: "list", data: MODELS.map((id) => ({ id, object: "model", owned_by: "steward-stub" })) });
+    }
+
+    if (ollamaTags) {
+      return json(200, { models: MODELS.map((name) => ({ name })) });
+    }
+
+    if (ollamaShow) {
+      let model;
+      try { ({ model } = JSON.parse(raw)); } catch {
+        return json(400, { error: "Expected a JSON object with a model name" });
+      }
+      return json(200, { capabilities: model === EMBED_MODEL ? ["embedding"] : ["completion", "tools"], model_info: { "stub.context_length": 32_768 } });
     }
 
     if (path.endsWith("/chat/completions")) {
@@ -122,7 +146,7 @@ const server = createServer((req, res) => {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         const id = `chatcmpl-stub-${Date.now().toString(36)}`;
         const chunk = (delta, finish = null) =>
-          res.write(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, finish_reason: finish, delta }] })}\n\n`);
+          res.write(`data: ${JSON.stringify({ ...SIMULATED, id, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model, choices: [{ index: 0, finish_reason: finish, delta }] })}\n\n`);
         chunk({ role: "assistant" });
         for (const word of content.split(/(?<=\s)/)) chunk({ content: word });
         chunk({}, "stop");
@@ -150,5 +174,5 @@ const server = createServer((req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[stub-ai] OpenAI-compatible stub listening on http://127.0.0.1:${PORT}/v1 (key: ${KEY})`);
+  console.log(`[stub-ai] OpenAI-compatible stub listening on http://127.0.0.1:${server.address().port}/v1`);
 });

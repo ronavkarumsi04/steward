@@ -1,9 +1,15 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CodexCompanionAdapter } from "./adapters/codex-companion.js";
 import { AnthropicAdapter, toAnthropicMessages } from "./adapters/anthropic.js";
 import { OpenAICompatibleAdapter, toOpenAIMessages } from "./adapters/openai-compatible.js";
-import { sanitizeSchema, toGeminiContents } from "./adapters/gemini.js";
-import { normalizeHttpError } from "./http.js";
+import { OllamaAdapter } from "./adapters/ollama.js";
+import { GeminiAdapter, sanitizeSchema, toGeminiContents } from "./adapters/gemini.js";
+import { CohereAdapter } from "./adapters/cohere.js";
+import { fetchJsonWithSimulation, normalizeHttpError } from "./http.js";
 import { extractJson } from "./structured.js";
 import type { ChatMessage } from "./types.js";
 
@@ -13,6 +19,97 @@ const convo: ChatMessage[] = [
   { role: "assistant", content: [{ type: "text", text: "" }, { type: "tool_call", id: "t1", name: "lookup", arguments: { q: 1 } }] },
   { role: "tool", content: [{ type: "tool_result", toolCallId: "t1", content: "{\"ok\":true}" }] },
 ];
+
+describe("simulation provenance", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const responseFrom = (url: string, response: Response) => Object.defineProperty(response, "url", { value: url });
+  const localResponse = (response: Response) => responseFrom("http://127.0.0.1:4599/v1", response);
+
+  it.each([
+    ["http://localhost:4599", "http://localhost:4599", true],
+    ["http://127.42.1.8:4599", "http://127.42.1.8:4599", true],
+    ["http://[::1]:4599", "http://[::1]:4599", true],
+    ["https://paid.example", "https://paid.example", false],
+    ["http://127.0.0.1.paid.example", "http://127.0.0.1.paid.example", false],
+    ["http://127.0.0.1:4599", "https://paid.example", false],
+    ["https://paid.example", "http://127.0.0.1:4599", false],
+  ])("checks destination before trusting either marker (%s → %s)", async (requestUrl, responseUrl, simulated) => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(responseFrom(responseUrl, Response.json({}, { headers: { "x-steward-simulated": "1" } })))
+      .mockResolvedValueOnce(responseFrom(responseUrl, Response.json({ steward_simulated: true }))));
+    expect((await fetchJsonWithSimulation("openai", requestUrl)).simulated).toBe(simulated);
+    expect((await fetchJsonWithSimulation("openai", requestUrl)).simulated).toBe(simulated);
+  });
+
+  it.each(["openai", "lmstudio", "ollama", "vllm"])("uses the %s response marker instead of the endpoint", async (provider) => {
+    const credential = { baseUrl: "http://127.0.0.1:4599/v1" };
+    const adapter = provider === "ollama" ? new OllamaAdapter(credential) : new OpenAICompatibleAdapter(credential, provider);
+    const req = { model: "gpt-5", messages: convo };
+    const completion = { choices: [{ message: { content: "hello" } }] };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(localResponse(Response.json(completion, { headers: { "x-steward-simulated": "1" } })))
+      .mockResolvedValueOnce(localResponse(Response.json(completion)))
+      .mockResolvedValueOnce(localResponse(Response.json({ data: [], steward_simulated: true })))
+      .mockResolvedValueOnce(localResponse(new Response('data: {"steward_simulated":true}\n\ndata: [DONE]\n\n')));
+    vi.stubGlobal("fetch", fetch);
+    expect((await adapter.chat(req)).simulated).toBe(true);
+    expect((await adapter.chat(req)).simulated).toBe(false);
+    expect((await adapter.embed({ model: req.model, input: ["hello"] })).simulated).toBe(true);
+    const events = [];
+    for await (const event of adapter.stream(req)) events.push(event);
+    expect(events.at(-1)).toMatchObject({ type: "done", response: { simulated: true } });
+  });
+
+  it.each(["anthropic", "cohere", "gemini"] as const)("honors marked and unmarked %s HTTP responses", async (provider) => {
+    const cred = { baseUrl: "http://127.0.0.1:4599", apiKey: "test" };
+    const adapter = provider === "anthropic" ? new AnthropicAdapter(cred) : provider === "cohere" ? new CohereAdapter(cred) : new GeminiAdapter(cred);
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(localResponse(Response.json({}, { headers: { "x-steward-simulated": "1" } })))
+      .mockResolvedValueOnce(localResponse(Response.json({}))));
+    const req = { model: "test", messages: [] };
+    expect((await adapter.chat(req)).simulated).toBe(true);
+    expect((await adapter.chat(req)).simulated).toBe(false);
+  });
+
+  it("supports keyless Ollama discovery and inference while still checking OpenAI keys", async () => {
+    const script = fileURLToPath(new URL("../../../scripts/stub-ai-provider.mjs", import.meta.url));
+    const env = { ...process.env };
+    delete env.STUB_AI_KEY;
+    const child = spawn(process.execPath, [script, "0"], { env, stdio: ["ignore", "pipe", "inherit"] });
+    const exited = once(child, "exit");
+    const stdout = createInterface({ input: child.stdout });
+    try {
+      const [line] = await Promise.race([once(stdout, "line"), exited.then(() => { throw new Error("Stub exited before listening"); })]);
+      const baseUrl = String(line).match(/http:\/\/127\.0\.0\.1:\d+\/v1/)?.[0];
+      if (!baseUrl) throw new Error("Missing stub base URL");
+      const root = new URL(baseUrl).origin;
+      const credentials = { baseUrl, apiKey: "stub-local-key" };
+      const chat = { model: "steward-local-1", messages: [{ role: "user" as const, content: "hello" }] };
+      const embed = { model: "text-embedding-3-small", input: ["hello"] };
+      for (const endpoint of [baseUrl, `${root}/ollama`]) {
+        const ollama = new OllamaAdapter({ baseUrl: endpoint });
+        expect(await ollama.testConnection()).toMatchObject({ ok: true, models: 4 });
+        expect(await ollama.chat(chat)).toMatchObject({ simulated: true, text: expect.stringContaining("Stub reply") });
+        expect(await ollama.embed(embed)).toMatchObject({ simulated: true, embeddings: [expect.any(Array)] });
+        expect(await ollama.listModels()).toEqual(expect.arrayContaining([expect.objectContaining({ id: "steward-local-1", simulated: true, capabilities: expect.objectContaining({ tools: true }) })]));
+      }
+      for (const adapter of [new OpenAICompatibleAdapter(credentials, "openai"), new OpenAICompatibleAdapter(credentials, "lmstudio")]) {
+        expect(await adapter.listModels()).toEqual(expect.arrayContaining([expect.objectContaining({ id: "steward-local-1", simulated: true })]));
+        expect(await adapter.chat(chat)).toMatchObject({ simulated: true, text: expect.stringContaining("Stub reply") });
+      }
+      const openai = new OpenAICompatibleAdapter({ baseUrl }, "openai");
+      await expect(openai.listModels()).rejects.toMatchObject({ status: 401 });
+      const invalidKey = new OpenAICompatibleAdapter({ baseUrl, apiKey: "invalid" }, "openai");
+      await expect(invalidKey.chat(chat)).rejects.toMatchObject({ status: 401 });
+      await expect(invalidKey.embed(embed)).rejects.toMatchObject({ status: 401 });
+    } finally {
+      child.kill();
+      stdout.close();
+      await exited;
+    }
+  });
+});
 
 describe("message conversion", () => {
   it("openai", () => {

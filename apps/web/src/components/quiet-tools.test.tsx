@@ -2,7 +2,7 @@ import { createElement, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
-import type { CompanyOverview, Integration, IntegrationCatalogEntry, ProviderCredential } from "@/lib/types";
+import type { CompanyOverview, Integration, IntegrationCatalogEntry, ProviderCredential, ProviderModel } from "@/lib/types";
 import { filterConnectionCatalog, IntegrationsPanel } from "./integrations-panel";
 import { ProvidersPanel } from "./providers-panel";
 import { QuietConnections, QuietProviders } from "./quiet-tools-pages";
@@ -75,14 +75,21 @@ describe("Quiet connections", () => {
 
 describe("Quiet providers and safe failures", () => {
   it("does not invent zero spend for an empty ledger or redisplay credentials/errors", () => {
-    const provider = { id: "provider", label: "Test provider", providerType: "openai", secretLast4: "S3CR", authMethod: "api_key", status: "error", enabled: true, priority: 100, lastError: "SECRET_ERROR", simulated: true } as ProviderCredential;
+    const provider = { id: "provider", label: "Test provider", providerType: "openai", secretLast4: "S3CR", authMethod: "api_key", status: "error", enabled: true, priority: 100, lastError: "SECRET_ERROR" } as ProviderCredential;
     const output = html(createElement(ProvidersPanel, { quiet: true, orgId: "org", providers: [provider], types: [], models: [], usage: [], devices: [], isAdmin: false }));
     expect(output).toContain("Usage · last 30 days · Cost: Not available");
     expect(output).toContain("Credential stored");
-    expect(output).toContain("Simulated · no real charges");
+    expect(output).not.toContain("Simulated · no real charges");
     expect(output).toContain("Model discovery");
     expect(output).not.toContain("Available models (0)");
     for (const forbidden of ["$0.0000", "S3CR", "SECRET_ERROR", "Add and test"]) expect(output).not.toContain(forbidden);
+  });
+  it("discloses simulated credentials only when their model discovery reports the marker", () => {
+    const provider: ProviderCredential = { id: "provider", label: "Local provider", providerType: "ollama", baseUrl: "http://localhost:4599/v1", companyId: null, authMethod: "none", secretLast4: null, status: "verified", lastVerifiedAt: null, lastError: null, enabled: true, priority: 100 };
+    const model: ProviderModel["model"] = { id: "model", provider: provider.providerType, displayName: "Local model", tier: "standard", deprecated: false, local: true, capabilities: { contextWindow: 8192, inputModalities: ["text"], outputModalities: ["text"], tools: false, structuredOutput: false, reasoning: false, streaming: true, vision: false } };
+    const render = (simulated: boolean) => html(createElement(ProvidersPanel, { quiet: true, orgId: "org", providers: [provider], types: [], models: [{ credentialId: provider.id, provider: provider.providerType, model: { ...model, simulated }, healthy: true }], usage: [], devices: [], isAdmin: false }));
+    expect(render(true)).toContain("Simulated · no real charges");
+    expect(render(false)).not.toContain("Simulated · no real charges");
   });
   it("retains providers when optional model, ledger and companion reads fail", async () => {
     get.mockImplementation(async (path: string) => {

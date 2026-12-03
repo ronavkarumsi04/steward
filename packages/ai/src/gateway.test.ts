@@ -90,11 +90,11 @@ const request = (maxTokens?: number): Omit<ChatRequest, "model"> => ({
 });
 
 describe("AIGateway reasoning-budget recovery", () => {
-  it.each([true, false])("records the credential's simulation status (%s)", async (simulated) => {
-    const selected = { ...credential("selected", 100), simulated };
-    const { gateway, records } = setup(new Map([[selected.id, [response({ text: "done", finishReason: "stop" })]]]), [selected]);
+  it.each([true, false, undefined])("records the response's simulation status (%s)", async (simulated) => {
+    const selected = credential("selected", 100);
+    const { gateway, records } = setup(new Map([[selected.id, [response({ text: "done", finishReason: "stop", simulated })]]]), [selected]);
     await gateway.chat(request(), { policy });
-    expect(records).toMatchObject([{ credentialId: selected.id, simulated }]);
+    expect(records).toMatchObject([{ credentialId: selected.id, simulated: simulated ?? false }]);
   });
 
   it("retries reasoning-only length responses with a raised maxTokens and records both attempts", async () => {
@@ -103,10 +103,11 @@ describe("AIGateway reasoning-budget recovery", () => {
         [
           "credential-1",
           [
-            response({}),
+            response({ simulated: true }),
             response({
               text: "recovered",
               finishReason: "stop",
+              simulated: false,
               usage: { inputTokens: 12, outputTokens: 40, reasoningTokens: 8 },
             }),
           ],
@@ -123,6 +124,7 @@ describe("AIGateway reasoning-budget recovery", () => {
     expect(records).toHaveLength(2);
     expect(records.map((record) => record.usage.outputTokens)).toEqual([800, 40]);
     expect(records.map((record) => record.status)).toEqual(["ok", "ok"]);
+    expect(records.map((record) => record.simulated)).toEqual([true, false]);
     expect(records.map((record) => record.retries)).toEqual([0, 1]);
   });
 

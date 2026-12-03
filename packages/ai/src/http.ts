@@ -5,12 +5,37 @@ export async function fetchJson<T>(
   url: string,
   init: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
+  return (await fetchJsonWithSimulation<T>(provider, url, init)).body;
+}
+
+function isLoopbackUrl(value: string): boolean {
+  try {
+    const { hostname, protocol } = new URL(value);
+    return (protocol === "http:" || protocol === "https:")
+      && (hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname));
+  } catch {
+    return false;
+  }
+}
+
+export function isSimulatedResponse(res: Response, requestUrl: string, body?: unknown): boolean {
+  if (!isLoopbackUrl(requestUrl) || !isLoopbackUrl(res.url)) return false;
+  return res.headers.get("x-steward-simulated") === "1"
+    || (typeof body === "object" && body !== null && "steward_simulated" in body && body.steward_simulated === true);
+}
+
+export async function fetchJsonWithSimulation<T>(
+  provider: string,
+  url: string,
+  init: RequestInit & { timeoutMs?: number } = {},
+): Promise<{ body: T; simulated: boolean }> {
   const res = await doFetch(provider, url, init);
   const text = await res.text();
   try {
-    return (text ? JSON.parse(text) : {}) as T;
+    const body = (text ? JSON.parse(text) : {}) as T;
+    return { body, simulated: isSimulatedResponse(res, url, body) };
   } catch {
-    throw new ProviderError("server", `Invalid JSON from ${provider}`, provider, true, res.status, undefined, text.slice(0, 500));
+    throw new ProviderError("server", `Invalid JSON from ${provider}`, provider, true, res.status, undefined, text.slice(0, 500), isSimulatedResponse(res, url));
   }
 }
 
@@ -32,12 +57,12 @@ export async function doFetch(provider: string, url: string, init: RequestInit &
   clearTimeout(timeout);
   if (!res.ok) {
     const body = await res.text();
-    throw normalizeHttpError(provider, res.status, body, res.headers.get("retry-after"));
+    throw normalizeHttpError(provider, res.status, body, res.headers.get("retry-after"), isSimulatedResponse(res, url, safeJsonParse(body)));
   }
   return res;
 }
 
-export function normalizeHttpError(provider: string, status: number, body: string, retryAfter?: string | null): ProviderError {
+export function normalizeHttpError(provider: string, status: number, body: string, retryAfter?: string | null, simulated = false): ProviderError {
   let message = body.slice(0, 800);
   try {
     const j = JSON.parse(body);
@@ -65,7 +90,7 @@ export function normalizeHttpError(provider: string, status: number, body: strin
     retryable = true;
   } else if (status === 402) code = "quota";
   const retryAfterMs = retryAfter ? Number(retryAfter) * 1000 || undefined : undefined;
-  return new ProviderError(code, `${provider} ${status}: ${message}`, provider, retryable, status, retryAfterMs, body.slice(0, 2000));
+  return new ProviderError(code, `${provider} ${status}: ${message}`, provider, retryable, status, retryAfterMs, body.slice(0, 2000), simulated);
 }
 
 /** Parses an SSE byte stream into `data:` payload strings. */

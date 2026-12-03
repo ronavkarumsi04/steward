@@ -21,16 +21,10 @@ export interface ProviderCredentialView {
   enabled: boolean;
   priority: number;
   local: boolean;
-  simulated: boolean;
   createdAt: Date;
 }
 
 const SECRET_CONFIG_KEYS = ["serviceAccountJson", "secretAccessKey", "sessionToken", "apiKey", "password", "token"];
-
-function isSimulatedProvider({ providerType, baseUrl }: typeof providerCredentials.$inferSelect): boolean {
-  const endpoint = baseUrl?.replace(/\/+$/, "");
-  return providerType === "openai" && (endpoint === "http://127.0.0.1:4599/v1" || endpoint === "http://localhost:4599/v1");
-}
 
 /**
  * Stores BYOK provider credentials with envelope encryption. Plaintext only ever leaves this class through
@@ -64,7 +58,7 @@ export class ProviderCredentialService {
     // Older NVIDIA checks only queried a public catalog. Correct their presentation without
     // rewriting historical rows or implying that a later inference check has happened.
     const catalogOnly = r.providerType === "nvidia" && (r.status === "verified" || r.status === "catalog_only");
-    return { id: r.id, providerType: r.providerType, displayName: info?.displayName ?? r.providerType, label: r.label, authMethod: r.authMethod, baseUrl: r.baseUrl, companyId: r.companyId, config, secretLast4: r.secretLast4, status: catalogOnly ? "catalog_only" : r.status, lastVerifiedAt: catalogOnly ? null : r.lastVerifiedAt, lastError: r.lastError, enabled: r.enabled, priority: r.priority, local: info?.local ?? false, simulated: isSimulatedProvider(r), createdAt: r.createdAt };
+    return { id: r.id, providerType: r.providerType, displayName: info?.displayName ?? r.providerType, label: r.label, authMethod: r.authMethod, baseUrl: r.baseUrl, companyId: r.companyId, config, secretLast4: r.secretLast4, status: catalogOnly ? "catalog_only" : r.status, lastVerifiedAt: catalogOnly ? null : r.lastVerifiedAt, lastError: r.lastError, enabled: r.enabled, priority: r.priority, local: info?.local ?? false, createdAt: r.createdAt };
   }
 
   /**
@@ -136,7 +130,7 @@ export class ProviderCredentialService {
       .from(providerCredentials)
       .where(and(eq(providerCredentials.organizationId, scope.organizationId), eq(providerCredentials.enabled, true), scope.companyId ? or(isNull(providerCredentials.companyId), eq(providerCredentials.companyId, scope.companyId)) : isNull(providerCredentials.companyId)));
     const out: ResolvedCredential[] = [];
-    for (const r of rows) out.push({ id: r.id, providerType: r.providerType, credential: await this.decryptRow(r), priority: r.priority - (r.companyId ? 50 : 0), enabled: r.enabled, simulated: isSimulatedProvider(r) });
+    for (const r of rows) out.push({ id: r.id, providerType: r.providerType, credential: await this.decryptRow(r), priority: r.priority - (r.companyId ? 50 : 0), enabled: r.enabled });
     return out;
   }
 
