@@ -9,6 +9,7 @@ import type { TenantScope } from "@steward/schema";
 import pg from "pg";
 import { AuthService } from "./auth.js";
 import { CompanyService, DEFAULT_AGENTS } from "./companies.js";
+import { createCoreContext, loadConfig } from "./context.js";
 import { ApprovalService } from "./approvals.js";
 import { BudgetExhaustedError, BudgetService } from "./budgets.js";
 import { ProviderCredentialService } from "./providers.js";
@@ -46,6 +47,33 @@ const d = (name: string, fn: () => Promise<void>) => it(name, async () => {
 });
 
 describe("core services (postgres)", () => {
+  d("logs a terminated idle runtime client and opens a fresh connection", async () => {
+    const runtime = createCoreContext(loadConfig({
+      NODE_ENV: "test",
+      DATABASE_URL: url,
+      DATABASE_POOL_MAX: "1",
+      STEWARD_MASTER_KEY: "a".repeat(64),
+      SESSION_SECRET: "s".repeat(32),
+    }));
+    const warn = vi.spyOn(runtime.log, "warn").mockImplementation(() => {});
+    try {
+      const { rows: [before] } = await runtime.pool.query<{ pid: number }>("select pg_backend_pid() as pid");
+      expect(runtime.pool.idleCount).toBe(1);
+
+      const { rows: [result] } = await pool.query<{ terminated: boolean }>("select pg_terminate_backend($1) as terminated", [before!.pid]);
+      expect(result?.terminated).toBe(true);
+      await expect.poll(() => warn.mock.calls).toEqual([[{ code: "57P01" }, "idle database client disconnected"]]);
+      expect(runtime.pool.totalCount).toBe(0);
+
+      const { rows: [after] } = await runtime.pool.query<{ pid: number }>("select pg_backend_pid() as pid");
+      expect(after?.pid).toBeTypeOf("number");
+      expect(after?.pid).not.toBe(before?.pid);
+    } finally {
+      warn.mockRestore();
+      await runtime.pool.end();
+    }
+  });
+
   d("register → login → session rotation → revoke", async () => {
     const auth = new AuthService(db);
     const email = `u-${uniq()}@example.com`;

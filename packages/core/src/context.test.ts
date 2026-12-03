@@ -1,11 +1,24 @@
-import { describe, expect, it } from "vitest";
-import { loadConfig } from "./context.js";
+import { describe, expect, it, vi } from "vitest";
+import { createCoreContext, loadConfig } from "./context.js";
 
 const base = {
   DATABASE_URL: "postgres://x",
   STEWARD_MASTER_KEY: "a".repeat(64),
   SESSION_SECRET: "s".repeat(32),
 };
+
+it("does not log idle client errors' raw messages, client details, or unrecognized codes", async () => {
+  const runtime = createCoreContext(loadConfig({ ...base, NODE_ENV: "test" }));
+  const warn = vi.spyOn(runtime.log, "warn").mockImplementation(() => {});
+  try {
+    const secret = "postgres://fake-user:fake-password@localhost/db";
+    runtime.pool.emit("error", Object.assign(new Error(secret), { code: secret }), { connectionString: secret });
+    expect(warn.mock.calls).toEqual([[{}, "idle database client disconnected"]]);
+  } finally {
+    warn.mockRestore();
+    await runtime.pool.end();
+  }
+});
 
 describe("loadConfig", () => {
   it("defaults previousMasterKeys to an empty map", () => {

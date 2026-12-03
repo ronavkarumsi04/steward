@@ -129,7 +129,12 @@ export function createLogger(config: Pick<CoreConfig, "env" | "logLevel">, name:
 export function createCoreContext(config: CoreConfig, name = "steward"): CoreContext {
   const crypto = new EnvelopeCrypto(new EnvMasterKeyProvider(config.masterKey, config.previousMasterKeys));
   const { db, pool } = createDb(config.databaseUrl, config.databasePoolMax);
-  return { db, pool, crypto, config, log: createLogger(config, name) };
+  const log = createLogger(config, name);
+  pool.on("error", (error: NodeJS.ErrnoException) => {
+    const code = typeof error.code === "string" && /^(?:[0-9A-Z]{5}|ECONNRESET|ETIMEDOUT|EPIPE)$/.test(error.code) ? error.code : undefined;
+    log.warn({ code }, "idle database client disconnected");
+  });
+  return { db, pool, crypto, config, log };
 }
 
 /**
