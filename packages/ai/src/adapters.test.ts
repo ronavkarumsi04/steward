@@ -72,19 +72,32 @@ describe("simulation provenance", () => {
     expect((await adapter.chat(req)).simulated).toBe(false);
   });
 
-  it("discovers and calls the real stub through each supported adapter on a dynamic port", async () => {
+  it("discovers and calls the default stub through each supported adapter without removing OpenAI auth", async () => {
     const script = fileURLToPath(new URL("../../../scripts/stub-ai-provider.mjs", import.meta.url));
-    const child = spawn(process.execPath, [script, "0"], { env: { ...process.env, STUB_AI_KEY: "" }, stdio: ["ignore", "pipe", "inherit"] });
+    const env = { ...process.env };
+    delete env.STUB_AI_KEY;
+    const child = spawn(process.execPath, [script, "0"], { env, stdio: ["ignore", "pipe", "inherit"] });
     const exited = once(child, "exit");
     const stdout = createInterface({ input: child.stdout });
     try {
       const [line] = await Promise.race([once(stdout, "line"), exited.then(() => { throw new Error("Stub exited before listening"); })]);
       const baseUrl = String(line).match(/http:\/\/127\.0\.0\.1:\d+\/v1/)?.[0];
-      expect(baseUrl).toBeDefined();
-      for (const adapter of [new OpenAICompatibleAdapter({ baseUrl }, "openai"), new OpenAICompatibleAdapter({ baseUrl }, "lmstudio"), new OllamaAdapter({ baseUrl })]) {
+      if (!baseUrl) throw new Error("Missing stub base URL");
+      const root = new URL(baseUrl).origin;
+      const credentials = { baseUrl, apiKey: "stub-local-key" };
+      const ollama = new OllamaAdapter({ baseUrl: `${root}/ollama` });
+      expect(await new OllamaAdapter({ baseUrl }).testConnection()).toMatchObject({ ok: true, models: 4 });
+      expect(await ollama.testConnection()).toMatchObject({ ok: true, models: 4 });
+      expect(await ollama.listModels()).toEqual(expect.arrayContaining([expect.objectContaining({ id: "steward-local-1", capabilities: expect.objectContaining({ tools: true }) })]));
+      for (const adapter of [new OpenAICompatibleAdapter(credentials, "openai"), new OpenAICompatibleAdapter(credentials, "lmstudio"), ollama]) {
         expect(await adapter.listModels()).toEqual(expect.arrayContaining([expect.objectContaining({ id: "steward-local-1", simulated: true })]));
         expect(await adapter.chat({ model: "steward-local-1", messages: [{ role: "user", content: "hello" }] })).toMatchObject({ simulated: true, text: expect.stringContaining("Stub reply") });
       }
+      expect(await ollama.embed({ model: "text-embedding-3-small", input: ["hello"] })).toMatchObject({ simulated: true, embeddings: [expect.any(Array)] });
+      const openai = new OpenAICompatibleAdapter({ baseUrl }, "openai");
+      await expect(openai.listModels()).rejects.toMatchObject({ status: 401 });
+      await expect(openai.chat({ model: "steward-local-1", messages: [] })).rejects.toMatchObject({ status: 401 });
+      await expect(openai.embed({ model: "text-embedding-3-small", input: ["hello"] })).rejects.toMatchObject({ status: 401 });
     } finally {
       child.kill();
       stdout.close();

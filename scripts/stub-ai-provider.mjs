@@ -14,6 +14,8 @@
  *   POST /api/v1/orgs/:orgId/providers
  *   { "providerType": "openai", "label": "Local stub", "secret": "stub-local-key",
  *     "baseUrl": "http://127.0.0.1:4599/v1" }
+ *
+ * For the keyless Ollama adapter, set the base URL to http://127.0.0.1:4599/ollama.
  */
 import { createServer } from "node:http";
 
@@ -76,11 +78,15 @@ const server = createServer((req, res) => {
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
     const path = (req.url ?? "/").split("?")[0];
+    const ollamaPath = path.startsWith("/ollama/") ? path.slice("/ollama".length) : path;
+    const ollamaTags = req.method === "GET" && ollamaPath === "/api/tags";
+    const ollamaShow = req.method === "POST" && ollamaPath === "/api/show";
+    const ollamaInference = req.method === "POST" && (path === "/ollama/v1/chat/completions" || path === "/ollama/v1/embeddings");
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify({ ...body, ...SIMULATED }));
     };
-    if (KEY && req.headers.authorization !== `Bearer ${KEY}`) {
+    if (KEY && !ollamaTags && !ollamaShow && !ollamaInference && req.headers.authorization !== `Bearer ${KEY}`) {
       return json(401, { error: { message: "Invalid API key (expected the stub provider key)", type: "invalid_request_error" } });
     }
 
@@ -88,11 +94,11 @@ const server = createServer((req, res) => {
       return json(200, { object: "list", data: MODELS.map((id) => ({ id, object: "model", owned_by: "steward-stub" })) });
     }
 
-    if (path === "/api/tags") {
+    if (ollamaTags) {
       return json(200, { models: MODELS.map((name) => ({ name })) });
     }
 
-    if (path === "/api/show") {
+    if (ollamaShow) {
       let model;
       try { ({ model } = JSON.parse(raw)); } catch {
         return json(400, { error: "Expected a JSON object with a model name" });
