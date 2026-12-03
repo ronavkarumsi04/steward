@@ -194,6 +194,11 @@
   .q-depth-rail > nav { display: none; }
   .q-depth-section-picker { display: block; }
   .q-depth-section-picker > summary { min-height: 44px; padding: 12px 16px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--panel); color: var(--fg); font-size: max(14px, .875rem); line-height: 1.4; }
+  /* All labels share one grid cell: changing the current section cannot move
+     content above a history-restored scroll position. Keep the native marker. */
+  .q-depth-section-label { display: inline-grid; width: calc(100% - 1.5em); vertical-align: top; }
+  .q-depth-section-label > span { grid-area: 1 / 1; min-width: 0; }
+  .q-depth-section-measure { visibility: hidden; }
   .q-depth-section-picker > nav { margin-top: 8px; }
   .q-depth-rail > p { padding-block: 12px 0; }
   .q-depth-content { gap: 24px; margin-top: 24px; }
