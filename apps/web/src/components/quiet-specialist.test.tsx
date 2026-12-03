@@ -112,6 +112,19 @@ describe("specialist presentation parity", () => {
     const legacy = html(createElement(FinanceCenter, props));
     expect(legacy).not.toMatch(/Simulated|Unverified|Non-simulated/);
   });
+  it.each([[3, 0], [0, 2], [0, 0]])("omits zero-valued breakdowns (simulated: %s, unverified: %s)", (simulatedUsd, unverifiedUsd) => {
+    const spendBreakdown = { realUsd: 4, simulatedUsd, unverifiedUsd };
+    const spentUsd = 4 + simulatedUsd + unverifiedUsd;
+    const output = html(createElement(FinanceCenter, {
+      companyId: "company",
+      quiet: true,
+      budgets: [{ category: "total", period: "monthly", limitUsd: 100, spentUsd, reservedUsd: 0, remainingUsd: 100 - spentUsd, softThresholdPct: 80, hardStop: true, exhausted: false, overSoftThreshold: false, spendBreakdown }],
+      ledger: [],
+      aiUsage: [{ provider: "openai", model: "gpt-5", calls: 3, errors: 0, inputTokens: 1, outputTokens: 1, costUsd: spentUsd, spendBreakdown }],
+    }));
+    expect(output.match(/Simulated · no real charge/g) ?? []).toHaveLength(simulatedUsd === 0 ? 0 : 4);
+    expect(output.match(/Unverified/g) ?? []).toHaveLength(unverifiedUsd === 0 ? 0 : 4);
+  });
   it("does not turn absent lead values into a zero pipeline", () => {
     const snapshot = { leads: [], campaigns: [], outbound: [], outbox: [] } as unknown as GrowthSnapshot;
     const growth = createElement(GrowthPipeline, { companyId: "real-company", initial: snapshot });

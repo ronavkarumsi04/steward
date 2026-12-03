@@ -28,11 +28,11 @@ function combineSpend(rows: { cost: number; spendBreakdown?: SpendBreakdown }[])
 }
 
 function spendAmount(value: string, breakdown: SpendBreakdown, t: (key: MessageKey) => string) {
-  if (breakdown.simulatedUsd == null && breakdown.unverifiedUsd == null) return value;
+  if (!breakdown.simulatedUsd && !breakdown.unverifiedUsd) return value;
   const portions = [
     { cost: breakdown.realUsd, label: t("finance.realSpend") },
-    { cost: breakdown.simulatedUsd, label: t("finance.simulatedSpend") },
-    { cost: breakdown.unverifiedUsd, label: t("finance.unverifiedSpend") },
+    { cost: breakdown.simulatedUsd || null, label: t("finance.simulatedSpend") },
+    { cost: breakdown.unverifiedUsd || null, label: t("finance.unverifiedSpend") },
   ].filter(({ cost }) => cost != null);
   return (
     <span className="q-finance-amount">
