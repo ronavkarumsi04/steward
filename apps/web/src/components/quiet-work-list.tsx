@@ -27,7 +27,7 @@ export function QuietWorkList({ companyId, kind, filters, locale, tasks, runs, a
   const q = (filters.q ?? "").toLocaleLowerCase(locale);
   const matches = (title: string, agentId: string | null) => `${title} ${name(agentId)}`.toLocaleLowerCase(locale).includes(q);
   const shownTasks = tasks.filter((task) => matches(task.title, task.assigneeAgentId));
-  const shownRuns = runs.filter((run) => matches(run.intent || run.id, run.agentId));
+  const shownRuns = runs.filter((run) => matches(`${run.intent || run.id} ${runTitle(run.intent)}`, run.agentId));
   const costCompatibility = runs.map((run) => runCostCompatibility(run, locale)).find(Boolean);
   const count = kind === "tasks" ? shownTasks.length : shownRuns.length;
   const here = workHref(companyId, kind, filters);

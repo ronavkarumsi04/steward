@@ -69,6 +69,16 @@ describe("Quiet work surfaces", () => {
     expect(html).toContain("<strong>Prepare the launch announcement for the new pricing page</strong>");
     expect(html).not.toContain("Draft an email to existing customers");
   });
+  it("finds a run by its shortened list title", async () => {
+    const intent = "Write a careful and thorough summary of every customer conversation from the last quarter including refunds and churn reasons";
+    const get = vi.fn(async (path: string) => {
+      if (path.includes("/agents")) return { agents: [] };
+      if (path.includes("/runs?")) return { runs: [{ ...detail.run, intent }] };
+      return overview;
+    });
+    const html = renderToStaticMarkup(await QuietWork({ companyId: "company", kind: "runs", filters: { q: "conversation from the…" }, api: { get } as never, locale: "en" }));
+    expect(html).toContain("<strong>Write a careful and thorough summary of every customer conversation from the…</strong>");
+  });
   it("does not turn a failed records read into empty work", async () => {
     const get = vi.fn(async (path: string) => {
       if (path.includes("/tasks?")) throw new Error("offline");
