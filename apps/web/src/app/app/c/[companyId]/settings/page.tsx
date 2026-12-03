@@ -38,10 +38,13 @@ async function SettingsPageContent({ params }: { params: Promise<{ companyId: st
   const o = await api.get<CompanyOverview>(`/companies/${companyId}`);
   const orgId = o.company.organizationId;
   const quiet = workspaceShell(process.env.STEWARD_WORKSPACE_SHELL, process.env.VERCEL_ENV) === "quiet";
-  const routingData = await Promise.all([
+  const routingResponses = await Promise.all([
     api.get<{ models: ProviderModel[] }>(`/orgs/${orgId}/providers/models?companyId=${companyId}`),
     ...ROUTING_PURPOSES.map((p) => api.get<{ policy: RoutingPolicy }>(`/orgs/${orgId}/routing/${p}?companyId=${companyId}`)),
   ]).catch((error: unknown) => { if (!quiet) throw error; return null; });
+  const [modelResponse, ...policyResponses] = routingResponses ?? [];
+  const routingData = quiet && (!Array.isArray(modelResponse?.models) || policyResponses.some((response) => !response?.policy?.requirements))
+    ? null : routingResponses;
   const [{ models }, ...policies] = routingData ?? [{ models: [] }];
   const routing = Object.fromEntries(policies.map((r, i) => [ROUTING_PURPOSES[i] ?? "default", r.policy]));
   const isAdmin = o.role === "owner" || o.role === "admin";
