@@ -21,10 +21,16 @@ export interface ProviderCredentialView {
   enabled: boolean;
   priority: number;
   local: boolean;
+  simulated: boolean;
   createdAt: Date;
 }
 
 const SECRET_CONFIG_KEYS = ["serviceAccountJson", "secretAccessKey", "sessionToken", "apiKey", "password", "token"];
+
+function isSimulatedProvider({ providerType, baseUrl }: typeof providerCredentials.$inferSelect): boolean {
+  const endpoint = baseUrl?.replace(/\/+$/, "");
+  return providerType === "openai" && (endpoint === "http://127.0.0.1:4599/v1" || endpoint === "http://localhost:4599/v1");
+}
 
 /**
  * Stores BYOK provider credentials with envelope encryption. Plaintext only ever leaves this class through
@@ -58,7 +64,7 @@ export class ProviderCredentialService {
     // Older NVIDIA checks only queried a public catalog. Correct their presentation without
     // rewriting historical rows or implying that a later inference check has happened.
     const catalogOnly = r.providerType === "nvidia" && (r.status === "verified" || r.status === "catalog_only");
-    return { id: r.id, providerType: r.providerType, displayName: info?.displayName ?? r.providerType, label: r.label, authMethod: r.authMethod, baseUrl: r.baseUrl, companyId: r.companyId, config, secretLast4: r.secretLast4, status: catalogOnly ? "catalog_only" : r.status, lastVerifiedAt: catalogOnly ? null : r.lastVerifiedAt, lastError: r.lastError, enabled: r.enabled, priority: r.priority, local: info?.local ?? false, createdAt: r.createdAt };
+    return { id: r.id, providerType: r.providerType, displayName: info?.displayName ?? r.providerType, label: r.label, authMethod: r.authMethod, baseUrl: r.baseUrl, companyId: r.companyId, config, secretLast4: r.secretLast4, status: catalogOnly ? "catalog_only" : r.status, lastVerifiedAt: catalogOnly ? null : r.lastVerifiedAt, lastError: r.lastError, enabled: r.enabled, priority: r.priority, local: info?.local ?? false, simulated: isSimulatedProvider(r), createdAt: r.createdAt };
   }
 
   /**
@@ -130,7 +136,7 @@ export class ProviderCredentialService {
       .from(providerCredentials)
       .where(and(eq(providerCredentials.organizationId, scope.organizationId), eq(providerCredentials.enabled, true), scope.companyId ? or(isNull(providerCredentials.companyId), eq(providerCredentials.companyId, scope.companyId)) : isNull(providerCredentials.companyId)));
     const out: ResolvedCredential[] = [];
-    for (const r of rows) out.push({ id: r.id, providerType: r.providerType, credential: await this.decryptRow(r), priority: r.priority - (r.companyId ? 50 : 0), enabled: r.enabled });
+    for (const r of rows) out.push({ id: r.id, providerType: r.providerType, credential: await this.decryptRow(r), priority: r.priority - (r.companyId ? 50 : 0), enabled: r.enabled, simulated: isSimulatedProvider(r) });
     return out;
   }
 
@@ -175,6 +181,7 @@ export class ProviderCredentialService {
         latencyMs: rec.latencyMs,
         costUsd: rec.costUsd.toFixed(6),
         costEstimated: rec.costEstimated,
+        simulated: rec.simulated,
         status: rec.status,
         errorCode: rec.errorCode ?? null,
         retries: rec.retries,
@@ -196,7 +203,7 @@ export class ProviderCredentialService {
           .set({ costUsd: sql`${agentRuns.costUsd} + ${rec.costUsd.toFixed(6)}`, inputTokens: sql`${agentRuns.inputTokens} + ${rec.usage.inputTokens}`, outputTokens: sql`${agentRuns.outputTokens} + ${rec.usage.outputTokens}`, updatedAt: new Date() })
           .where(eq(agentRuns.id, rec.context.runId));
       }
-      if (scope.companyId && rec.costUsd > 0 && opts.budgets) await opts.budgets.charge(scope, "ai", rec.costUsd, { refType: "ai_call", refId: rec.context?.runId });
+      if (scope.companyId && rec.costUsd > 0 && opts.budgets) await opts.budgets.charge(scope, "ai", rec.costUsd, { refType: "ai_call", refId: rec.context?.runId, simulated: rec.simulated });
     });
     return new AIGateway({
       loadCredentials: () => this.resolveForGateway(scope),
@@ -242,12 +249,24 @@ export class ProviderCredentialService {
   }
 
   async usageSummary(scope: TenantScope, since: Date) {
+    const spend = (attribution: ReturnType<typeof sql>) => sql<string | null>`(sum(${aiCalls.costUsd}) filter (where ${attribution}))::text`;
     const rows = await this.db
-      .select({ provider: aiCalls.provider, model: aiCalls.model, calls: sql<number>`count(*)::int`, cost: sql<string>`coalesce(sum(${aiCalls.costUsd}),0)::text`, inputTokens: sql<number>`coalesce(sum(${aiCalls.inputTokens}),0)::int`, outputTokens: sql<number>`coalesce(sum(${aiCalls.outputTokens}),0)::int`, errors: sql<number>`sum(case when ${aiCalls.status}='error' then 1 else 0 end)::int` })
+      .select({ provider: aiCalls.provider, model: aiCalls.model, calls: sql<number>`count(*)::int`, cost: sql<string>`coalesce(sum(${aiCalls.costUsd}),0)::text`, inputTokens: sql<number>`coalesce(sum(${aiCalls.inputTokens}),0)::int`, outputTokens: sql<number>`coalesce(sum(${aiCalls.outputTokens}),0)::int`, errors: sql<number>`sum(case when ${aiCalls.status}='error' then 1 else 0 end)::int`,
+        real: spend(sql`${aiCalls.simulated} is false`),
+        simulated: spend(sql`${aiCalls.simulated} is true`),
+        unverified: spend(sql`${aiCalls.simulated} is null`),
+      })
       .from(aiCalls)
       .where(and(eq(aiCalls.organizationId, scope.organizationId), scope.companyId ? eq(aiCalls.companyId, scope.companyId) : undefined, gte(aiCalls.createdAt, since)))
       .groupBy(aiCalls.provider, aiCalls.model)
       .orderBy(sql`sum(${aiCalls.costUsd}) desc`);
-    return rows.map((r) => ({ ...r, costUsd: Number(r.cost) }));
+    return rows.map(({ real, simulated, unverified, ...row }) => ({
+      ...row, costUsd: Number(row.cost),
+      spendBreakdown: {
+        realUsd: real == null ? null : Number(real),
+        simulatedUsd: simulated == null ? null : Number(simulated),
+        unverifiedUsd: unverified == null ? null : Number(unverified),
+      },
+    }));
   }
 }

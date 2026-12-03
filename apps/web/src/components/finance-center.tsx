@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { t as tr, tf, type Locale, type MessageKey } from "@/lib/i18n";
-import type { Budget, BudgetLedgerEntry, UsageRow } from "@/lib/types";
+import type { Budget, BudgetLedgerEntry, SpendBreakdown, UsageRow } from "@/lib/types";
 import { splitUsage } from "@/lib/finance-usage";
 import { Ago, Card, Empty, PageHeader, Pill, Stat, usd } from "./ui";
 
@@ -14,6 +14,34 @@ function usagePct(b: Budget) {
 function refHref(companyId: string, row: BudgetLedgerEntry): string | null {
   if (row.refType === "ai_call" && row.refId) return `/app/c/${companyId}/runs/${row.refId}`;
   return null;
+}
+
+function combineSpend(rows: { cost: number; spendBreakdown?: SpendBreakdown }[]): SpendBreakdown {
+  const combined: SpendBreakdown = { realUsd: null, simulatedUsd: null, unverifiedUsd: null };
+  for (const { cost, spendBreakdown } of rows) {
+    const portions = spendBreakdown ?? { realUsd: null, simulatedUsd: null, unverifiedUsd: cost || null };
+    for (const key of ["realUsd", "simulatedUsd", "unverifiedUsd"] as const) {
+      if (portions[key] != null) combined[key] = (combined[key] ?? 0) + portions[key];
+    }
+  }
+  return combined;
+}
+
+function spendAmount(value: string, breakdown: SpendBreakdown, t: (key: MessageKey) => string) {
+  if (breakdown.simulatedUsd == null && breakdown.unverifiedUsd == null) return value;
+  const portions = [
+    { cost: breakdown.realUsd, label: t("finance.realSpend") },
+    { cost: breakdown.simulatedUsd, label: t("finance.simulatedSpend") },
+    { cost: breakdown.unverifiedUsd, label: t("finance.unverifiedSpend") },
+  ].filter(({ cost }) => cost != null);
+  return (
+    <span className="q-finance-amount">
+      <span>{value}</span>
+      {portions.map(({ cost, label }) => (
+        <span key={label} className="q-finance-provenance">{portions.length > 1 && <span>{usd(cost)} </span>}{label}</span>
+      ))}
+    </span>
+  );
 }
 
 export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "en", quiet = false }: { companyId: string; budgets: Budget[]; ledger: BudgetLedgerEntry[]; aiUsage: UsageRow[]; locale?: Locale; quiet?: boolean }) {
@@ -30,6 +58,8 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
   const { usage, neverAnswered } = splitUsage(aiUsage);
   const monthlyAvailable = !!total || categoryRows.length > 0;
   const amount = (value: Parameters<typeof usd>[0], available = true) => quiet && (!available || value == null || value === "" || !Number.isFinite(Number(value))) ? t("quiet.notAvailable") : usd(value);
+  const spend = (value: number, rows: { cost: number; spendBreakdown?: SpendBreakdown }[], available = true) =>
+    quiet && available ? spendAmount(amount(value), combineSpend(rows), t) : amount(value, available);
 
   return (
     <div className="space-y-5">
@@ -57,9 +87,9 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
 
       <div data-specialist-metrics className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label={t("finance.monthlyLimit")} value={amount(limit, monthlyAvailable)} hint={t("finance.monthlyLimitHint")} />
-        <Stat label={t("finance.spentMonth")} value={amount(spent, monthlyAvailable)} hint={limit > 0 ? f("finance.ofLimit", { pct: Math.round((spent / limit) * 100) }) : t("finance.noMonthlyLimit")} />
+        <Stat label={t("finance.spentMonth")} value={spend(spent, (total ? [total] : categoryRows).map((b) => ({ cost: b.spentUsd, spendBreakdown: b.spendBreakdown })), monthlyAvailable)} hint={limit > 0 ? f("finance.ofLimit", { pct: Math.round((spent / limit) * 100) }) : t("finance.noMonthlyLimit")} />
         <Stat label={t("finance.reserved")} value={amount(reserved, monthlyAvailable)} hint={t("finance.reservedHint")} />
-        <Stat label={t("finance.aiCost")} value={amount(aiCost, usage.length > 0)} hint={f("finance.modelCalls", { n: aiUsage.reduce((n, r) => n + r.calls, 0) })} />
+        <Stat label={t("finance.aiCost")} value={spend(aiCost, aiUsage.map((r) => ({ cost: r.costUsd, spendBreakdown: r.spendBreakdown })), usage.length > 0)} hint={f("finance.modelCalls", { n: aiUsage.reduce((n, r) => n + r.calls, 0) })} />
       </div>
 
       <Card className="nb-left-orange" title={f("finance.health", { n: budgets.length })} description={t("finance.healthHelp")}>
@@ -74,7 +104,7 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
                     <tr key={`${b.category}:${b.period}`}>
                       <td data-label={t("finance.colCategory")} className="py-2.5 font-medium">{t(LABEL_KEY[b.category] ?? "budgetCategory.totalLong")}</td>
                       <td data-label={t("finance.colPeriod")} className="py-2.5 text-muted">{t(`settings.${b.period}` as MessageKey)}</td>
-                      <td data-label={t("finance.colSpent")} className="tnum py-2.5">{amount(b.spentUsd)}</td>
+                      <td data-label={t("finance.colSpent")} className="tnum py-2.5">{spend(b.spentUsd, [{ cost: b.spentUsd, spendBreakdown: b.spendBreakdown }])}</td>
                       <td data-label={t("finance.colReserved")} className="tnum py-2.5">{amount(b.reservedUsd)}</td>
                       <td data-label={t("finance.colRemaining")} className={`tnum py-2.5 ${b.exhausted ? "text-danger" : ""}`}>{amount(b.remainingUsd)}</td>
                       <td data-label={t("finance.colUtilization")} className="py-2.5">
@@ -100,12 +130,17 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
                   {ledger.map((row) => {
                     const href = refHref(companyId, row);
                     const ref = row.refType && row.refId ? `${row.refType}:${row.refId.slice(0, 10)}` : "—";
+                    const charge = row.kind === "charge" || row.kind === "settle";
+                    const value = amount(row.amountUsd);
+                    const showProvenance = quiet && charge && row.simulated !== false && value !== t("quiet.notAvailable");
                     return (
                       <tr key={row.id}>
                         <td data-label={t("finance.colWhen")} className="py-2.5 text-muted"><Ago iso={row.createdAt} locale={locale} /></td>
                         <td data-label={t("finance.colCategory")} className="py-2.5">{t(LABEL_KEY[row.category] ?? "budgetCategory.totalLong")}</td>
                         <td data-label={t("finance.colKind")} className="py-2.5"><Pill tone={row.kind === "charge" || row.kind === "settle" ? "neutral" : row.kind === "reserve" ? "warn" : "ok"}>{row.kind}</Pill></td>
-                        <td data-label={t("finance.colAmount")} className="tnum py-2.5">{amount(row.amountUsd)}</td>
+                        <td data-label={t("finance.colAmount")} className="tnum py-2.5">{showProvenance
+                          ? <span className="q-finance-amount"><span>{value}</span><span className="q-finance-provenance">{t(row.simulated ? "finance.simulatedSpend" : "finance.unverifiedSpend")}</span></span>
+                          : value}</td>
                         <td data-label={t("finance.colReference")} className="mono py-2.5 text-xs">{href ? <Link className="text-accent hover:underline" href={href}>{ref}</Link> : ref}</td>
                       </tr>
                     );
@@ -125,7 +160,7 @@ export function FinanceCenter({ companyId, budgets, ledger, aiUsage, locale = "e
                 <div key={`${row.provider}:${row.model}`} className="nb-panel-flat p-3 text-sm">
                   <div className={`flex items-start justify-between gap-3${quiet ? " q-finance-model-row" : ""}`}>
                     <div className="min-w-0"><div className={`truncate font-medium${quiet ? " q-finance-model-id" : ""}`}>{row.model}</div><div className="text-xs text-muted">{row.provider}</div></div>
-                    <div className="tnum font-medium">{usd(row.costUsd)}</div>
+                    <div className="tnum font-medium">{spend(row.costUsd, [{ cost: row.costUsd, spendBreakdown: row.spendBreakdown }])}</div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                     <span>{row.calls === 1 ? t("finance.callOne") : f("finance.calls", { n: row.calls })}</span><span>{f("finance.in", { n: row.inputTokens.toLocaleString() })}</span><span>{f("finance.out", { n: row.outputTokens.toLocaleString() })}</span><span className={row.errors ? "text-danger" : ""}>{f("finance.errorMany", { n: row.errors })}</span>

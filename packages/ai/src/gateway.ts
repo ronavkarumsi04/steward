@@ -17,10 +17,12 @@ export interface ResolvedCredential {
   credential: ProviderCredential;
   priority: number;
   enabled: boolean;
+  simulated?: boolean;
 }
 
 export interface UsageRecord {
   credentialId: string;
+  simulated: boolean;
   provider: string;
   model: string;
   purpose: string;
@@ -84,7 +86,8 @@ export interface GatewayCallOptions {
  * matters: "the model failed" and "we failed to write down what the model cost" need different responses, and
  * only the first should trigger a retry or fail a run.
  */
-async function recordUsageSafely(opts: GatewayOptions, rec: UsageRecord): Promise<void> {
+async function recordUsageSafely(opts: GatewayOptions, credential: ResolvedCredential, usage: Omit<UsageRecord, "credentialId" | "simulated">): Promise<void> {
+  const rec: UsageRecord = { ...usage, credentialId: credential.id, simulated: credential.simulated ?? false };
   try {
     await opts.recordUsage(rec);
   } catch (error) {
@@ -271,10 +274,10 @@ export class AIGateway {
           const { result, usage, previousAttempts = [], latencyMs: resultLatencyMs } = await fn(adapter, route, model, { signal: attemptSignal });
           for (const [index, previous] of previousAttempts.entries()) {
             const { costUsd, estimated } = estimateCost(model, previous.usage);
-            await recordUsageSafely(this.opts, { credentialId: cred.id, provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: previous.usage, latencyMs: previous.latencyMs, costUsd, costEstimated: estimated, status: "ok", retries: attempt + index, routingReason: route.reason, context: opts.context });
+            await recordUsageSafely(this.opts, cred, { provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: previous.usage, latencyMs: previous.latencyMs, costUsd, costEstimated: estimated, status: "ok", retries: attempt + index, routingReason: route.reason, context: opts.context });
           }
           const { costUsd, estimated } = estimateCost(model, usage);
-          await recordUsageSafely(this.opts, { credentialId: cred.id, provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage, latencyMs: resultLatencyMs ?? this.now() - started, costUsd, costEstimated: estimated, status: "ok", retries: attempt + previousAttempts.length, routingReason: route.reason, context: opts.context });
+          await recordUsageSafely(this.opts, cred, { provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage, latencyMs: resultLatencyMs ?? this.now() - started, costUsd, costEstimated: estimated, status: "ok", retries: attempt + previousAttempts.length, routingReason: route.reason, context: opts.context });
           this.markSuccess(cred.id);
           return Object.assign(result as object, { route }) as T & { route: RouteChoice };
         } catch (e) {
@@ -283,10 +286,10 @@ export class AIGateway {
           const executionError = err as GatewayExecutionError;
           for (const [index, previous] of (executionError.usageAttempts ?? []).entries()) {
             const { costUsd, estimated } = estimateCost(model, previous.usage);
-            await recordUsageSafely(this.opts, { credentialId: cred.id, provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: previous.usage, latencyMs: previous.latencyMs, costUsd, costEstimated: estimated, status: previous.status ?? "ok", ...(previous.errorCode ? { errorCode: previous.errorCode } : {}), retries: attempt + index, routingReason: route.reason, context: opts.context });
+            await recordUsageSafely(this.opts, cred, { provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: previous.usage, latencyMs: previous.latencyMs, costUsd, costEstimated: estimated, status: previous.status ?? "ok", ...(previous.errorCode ? { errorCode: previous.errorCode } : {}), retries: attempt + index, routingReason: route.reason, context: opts.context });
           }
           if (!executionError.usageAttemptsComplete) {
-            await recordUsageSafely(this.opts, { credentialId: cred.id, provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: { inputTokens: 0, outputTokens: 0 }, latencyMs: this.now() - started, costUsd: 0, costEstimated: true, status: "error", errorCode: err.code, retries: attempt + (executionError.usageAttempts?.length ?? 0), routingReason: route.reason, context: opts.context });
+            await recordUsageSafely(this.opts, cred, { provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: { inputTokens: 0, outputTokens: 0 }, latencyMs: this.now() - started, costUsd: 0, costEstimated: true, status: "error", errorCode: err.code, retries: attempt + (executionError.usageAttempts?.length ?? 0), routingReason: route.reason, context: opts.context });
           }
           if (err.code === "invalid_request" || err.code === "content_filter" || err.code === "context_length") {
             // Not a provider health problem; move to the next route without penalizing.
@@ -393,7 +396,7 @@ export class AIGateway {
           if (ev.type === "done") {
             usage = ev.response.usage.inputTokens || ev.response.usage.outputTokens ? ev.response.usage : usage;
             const { costUsd, estimated } = estimateCost(model, usage);
-            await recordUsageSafely(this.opts, { credentialId: cred.id, provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage, latencyMs: this.now() - started, costUsd, costEstimated: estimated, status: "ok", retries: 0, routingReason: route.reason, context: opts.context });
+            await recordUsageSafely(this.opts, cred, { provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage, latencyMs: this.now() - started, costUsd, costEstimated: estimated, status: "ok", retries: 0, routingReason: route.reason, context: opts.context });
             this.markSuccess(cred.id);
             yield { ...ev, response: { ...ev.response, usage }, route };
             return;
@@ -405,7 +408,7 @@ export class AIGateway {
       } catch (e) {
         const err = e instanceof ProviderError ? e : new ProviderError("unknown", e instanceof Error ? e.message : String(e), route.provider, false);
         lastErr = err;
-        await recordUsageSafely(this.opts, { credentialId: cred.id, provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: { inputTokens: 0, outputTokens: 0 }, latencyMs: this.now() - started, costUsd: 0, costEstimated: true, status: "error", errorCode: err.code, retries: 0, routingReason: route.reason, context: opts.context });
+        await recordUsageSafely(this.opts, cred, { provider: route.provider, model: route.model, purpose: opts.purpose ?? "chat", usage: { inputTokens: 0, outputTokens: 0 }, latencyMs: this.now() - started, costUsd: 0, costEstimated: true, status: "error", errorCode: err.code, retries: 0, routingReason: route.reason, context: opts.context });
         if (!["invalid_request", "content_filter", "context_length"].includes(err.code)) this.markFailure(cred.id, err);
         if (emitted) {
           yield { type: "error", error: err, route };
@@ -431,7 +434,7 @@ export class AIGateway {
       try {
         const res = await adapter.embed({ ...req, model: c.model.id });
         const { costUsd, estimated } = estimateCost(c.model, res.usage);
-        await recordUsageSafely(this.opts, { credentialId: cred.id, provider: c.provider, model: c.model.id, purpose: opts.purpose ?? "embedding", usage: res.usage, latencyMs: this.now() - started, costUsd, costEstimated: estimated, status: "ok", retries: 0, routingReason: explicit ? "explicit selection" : "first available embedding model", context: opts.context });
+        await recordUsageSafely(this.opts, cred, { provider: c.provider, model: c.model.id, purpose: opts.purpose ?? "embedding", usage: res.usage, latencyMs: this.now() - started, costUsd, costEstimated: estimated, status: "ok", retries: 0, routingReason: explicit ? "explicit selection" : "first available embedding model", context: opts.context });
         return { ...res, route: { credentialId: cred.id, provider: c.provider, model: c.model.id, reason: "embedding" } };
       } catch (e) {
         lastErr = e instanceof ProviderError ? e : new ProviderError("unknown", String(e), c.provider, false);

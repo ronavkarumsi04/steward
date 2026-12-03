@@ -338,6 +338,7 @@ export const aiCalls = pgTable("ai_calls", {
   latencyMs: integer("latency_ms").notNull().default(0),
   costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
   costEstimated: boolean("cost_estimated").notNull().default(true),
+  simulated: boolean("simulated"),
   status: text("status").notNull(), // ok|error
   errorCode: text("error_code"),
   retries: integer("retries").notNull().default(0),
@@ -419,6 +420,7 @@ export const budgetLedger = pgTable("budget_ledger", {
   category: text("category").notNull(),
   amountUsd: numeric("amount_usd", { precision: 12, scale: 6 }).notNull(),
   kind: text("kind").notNull(), // reserve|settle|release|charge
+  simulated: boolean("simulated"),
   refType: text("ref_type"),
   refId: text("ref_id"),
   periodKey: text("period_key").notNull(), // YYYY-MM

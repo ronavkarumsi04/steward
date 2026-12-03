@@ -89,6 +89,42 @@ async function fixture() {
 }
 
 describe("migration invariants", () => {
+  live("backfills only ledger runs whose model calls can all be attributed to the stub", async () => {
+    const client = await pool!.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`
+        CREATE TEMP TABLE provider_credentials (organization_id text, company_id text, provider_type text, base_url text, created_at timestamptz DEFAULT '2026-01-01');
+        CREATE TEMP TABLE ai_calls (organization_id text, company_id text, run_id text, provider text, model text, created_at timestamptz DEFAULT '2026-01-02');
+        CREATE TEMP TABLE budget_ledger (organization_id text, company_id text, category text, kind text, ref_type text, ref_id text);
+        INSERT INTO provider_credentials (organization_id, company_id, provider_type, base_url) VALUES
+          ('org', NULL, 'openai', 'http://127.0.0.1:4599/v1/'),
+          ('org', 'other-company', 'openai', 'https://api.openai.com/v1');
+        INSERT INTO ai_calls (organization_id, company_id, run_id, provider, model) VALUES
+          ('org', 'company', 'stub', 'openai', 'gpt-5'),
+          ('org', 'company', 'mixed', 'openai', 'gpt-5'),
+          ('org', 'company', 'mixed', 'anthropic', 'claude'),
+          ('org', 'other-company', 'ambiguous', 'openai', 'gpt-5');
+        INSERT INTO budget_ledger VALUES
+          ('org', 'company', 'ai', 'charge', 'ai_call', 'stub'),
+          ('org', 'company', 'ai', 'charge', 'ai_call', 'mixed'),
+          ('org', 'other-company', 'ai', 'charge', 'ai_call', 'ambiguous'),
+          ('foreign-org', 'company', 'ai', 'charge', 'ai_call', 'stub');
+      `);
+      await client.query(readFileSync(path.join(drizzleDir, "0025_simulated_finance.sql"), "utf8"));
+      const { rows } = await client.query("SELECT organization_id, ref_id, simulated FROM budget_ledger ORDER BY organization_id, ref_id");
+      expect(rows).toEqual([
+        { organization_id: "foreign-org", ref_id: "stub", simulated: null },
+        { organization_id: "org", ref_id: "ambiguous", simulated: null },
+        { organization_id: "org", ref_id: "mixed", simulated: null },
+        { organization_id: "org", ref_id: "stub", simulated: true },
+      ]);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
   live("canonicalises legacy MCP grants, dedupes and is idempotent", async () => {
     const client = await pool!.connect();
     try {
