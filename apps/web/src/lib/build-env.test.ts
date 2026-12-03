@@ -63,6 +63,10 @@ describe("build environment", () => {
     expect(declared.has("STEWARD_PUBLIC_PREVIEW")).toBe(true);
   });
 
+  it("hashes the legal contact override for prerendered support and privacy pages", () => {
+    expect(buildTaskEnv().has("LEGAL_CONTACT_EMAIL")).toBe(true);
+  });
+
   it("declares every variable the build-critical files read in turbo.json's build task", () => {
     const declared = buildTaskEnv();
     const missing: string[] = [];

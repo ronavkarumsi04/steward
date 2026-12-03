@@ -544,6 +544,8 @@ records of processing, admin access, backup/DR).
 - [ ] Postgres backup cron in place; `.env` (master key) stored in a password manager **separately from the backups**
 - [ ] `/legal` loads, and the Terms, Privacy, AUP and DPA render without unresolved `{{placeholders}}`
 - [ ] `LEGAL_*` variables set so the documents name the real operator, contact channel, hosting region and subprocessors
+- [ ] Support and privacy pages show the intended mailbox. Steward defaults to `stewardhq.support@gmail.com`;
+  set `LEGAL_CONTACT_EMAIL` explicitly if a different operator runs the deployment, then rebuild the web.
 - [ ] `/legal/subprocessors` lists only vendors this deployment actually uses
 - [ ] Registration requires the clickwrap and `agreements` rows are written with version, timestamp and IP
 - [ ] `/app/account` exports your own data and `/app/org/<id>/privacy` exports the organization's data (check the manifest lists the exclusions)
