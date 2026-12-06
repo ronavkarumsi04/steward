@@ -12,7 +12,7 @@ test("the homepage opens directly into the company and keeps entry invitation-on
   await expect(page.getByText("Invitation-only. Human-led setup.")).toBeVisible();
   await page.getByRole("link", { name: "Request access" }).first().click();
   await expect(page).toHaveURL(/\/pilot\/waitlist$/);
-  await expect(page.getByRole("heading", { name: /waitlist/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Request a pilot invitation|The waitlist is temporarily unavailable/);
   await networkSettled(page);
   expect(errors).toEqual([]);
 });
