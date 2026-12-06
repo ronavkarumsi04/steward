@@ -10,6 +10,8 @@ import { Icon } from "@/components/icons";
 import { Pad } from "@/components/work-order/pad";
 import { EntryForm } from "@/components/work-order/entry-form";
 import { LandingStory } from "@/components/work-order/landing-story";
+import { ImmersiveHome } from "@/components/immersive-home";
+import { immersiveHomeEnabled } from "@/lib/immersive-home";
 import { landingStoryEnabled } from "@/lib/landing-story";
 import { quietPublicEnabled } from "@/lib/public-design";
 import { QuietHome } from "@/components/quiet-home";
@@ -88,6 +90,7 @@ const CONDITIONS = [
 export default async function Landing({ searchParams }: { searchParams?: Promise<{ experience?: string | string[] }> } = {}) {
   const [me, auth] = await Promise.all([getMeOptional(), getAuthConfig()]);
   if (me.user) redirect("/app");
+  if (immersiveHomeEnabled(process.env)) return <ImmersiveHome />;
   const open = auth?.signupOpen === true;
   const entry = open ? "/register" : "/login";
   const entryLabel = open ? "Create your company" : "Enter workspace";
@@ -98,7 +101,7 @@ export default async function Landing({ searchParams }: { searchParams?: Promise
       : "We couldn't check hosted access right now. Sign in still works.";
   const story = landingStoryEnabled((await searchParams)?.experience, process.env);
 
-  if (quietPublicEnabled(process.env)) return <QuietHome entry={entry} label={entryLabel} note={entryNote} story={story} storyAvailable={landingStoryEnabled("story", process.env)} />;
+  if (quietPublicEnabled(process.env)) return <QuietHome entry={entry} label={entryLabel} note={entryNote} story={story} />;
 
   return (
     <Pad className={`paper ${s.home}`}>

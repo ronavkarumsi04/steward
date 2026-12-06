@@ -126,10 +126,10 @@ describe("Quiet walkthrough regressions", () => {
     expect(html(createElement(BrowserWorkspace, props))).toContain(">Live</span>");
     expect(html(createElement(BrowserWorkspace, { ...props, quiet: true }))).not.toContain(">Live</span>");
   });
-  it("links Quiet home to the existing story without changing the access destination", () => {
-    const result = html(createElement(QuietHome, { entry: "/login", label: "Sign in", note: "Invitation only", story: false, storyAvailable: true }));
-    expect(result).toContain('href="/?experience=story"');
-    expect(result).toContain("Explore the 3D story");
+  it("keeps the workflow on the homepage without a separate 3D detour", () => {
+    const result = html(createElement(QuietHome, { entry: "/login", label: "Sign in", note: "Invitation only", story: false }));
+    expect(result).not.toContain('href="/?experience=story"');
+    expect(result).not.toContain("Explore the 3D story");
     expect(result).toContain('href="/pilot/waitlist"');
     expect(result).toContain('href="#how"');
   });
@@ -137,7 +137,7 @@ describe("Quiet walkthrough regressions", () => {
     const env = { NODE_ENV: "production", STEWARD_PUBLIC_DESIGN: "quiet", STEWARD_PUBLIC_PREVIEW: "true" };
     expect(quietPublicEnabled(env)).toBe(true);
     expect(landingStoryEnabled("story", env)).toBe(false);
-    const result = html(createElement(QuietHome, { entry: "/login", label: "Sign in", note: "Invitation only", story: false, storyAvailable: landingStoryEnabled("story", env) }));
+    const result = html(createElement(QuietHome, { entry: "/login", label: "Sign in", note: "Invitation only", story: false }));
     expect(result).not.toContain('href="/?experience=story"');
     expect(result).toContain('href="#how"');
   });

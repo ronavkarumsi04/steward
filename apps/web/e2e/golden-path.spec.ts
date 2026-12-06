@@ -5,11 +5,12 @@ const password = PASSWORD;
 
 test.describe.configure({ mode: "serial" });
 
-test("landing links to sign-in, register and API docs", async ({ page }) => {
+test("landing offers sign-in and waitlist without opening public signup", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/");
   await expect(page.getByRole("link", { name: /sign in/i }).first()).toBeVisible();
-  await expect(page.getByRole("link", { name: /get started|register|create/i }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Request access" }).first()).toHaveAttribute("href", "/pilot/waitlist");
+  await expect(page.locator('a[href="/register"]')).toHaveCount(0);
   await networkSettled(page);
   expect(errors).toEqual([]);
 });
