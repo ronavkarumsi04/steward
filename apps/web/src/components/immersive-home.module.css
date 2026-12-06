@@ -99,7 +99,7 @@
 .exampleTop span:first-child { color: var(--ink); font-weight: 600; }
 .stepNav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px; padding: 22px 25px 0; }
 .stepNav button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 5px; font-size: 12px; color: var(--muted); background: transparent; border: none; border-bottom: 2px solid transparent; }
-.stepNav button > span { height: 21px; width: 21px; border-radius: 50%; background: #e2e7d7; display: inline-grid; place-items: center; font-size: 12px; flex-shrink: 0; }
+.stepNav button > span { height: 1.75em; width: 1.75em; border-radius: 50%; background: #e2e7d7; display: inline-grid; place-items: center; font-size: 12px; flex-shrink: 0; }
 .stepNav button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); }
 .stepNav button[aria-pressed="true"] > span { color: var(--ground); background: var(--ink); }
 .stepNav button:hover { color: var(--ink); background: #e8ecde; }
@@ -157,10 +157,11 @@
   .header .brand { font-size: 25px; gap: 7px; }
   .header .brand svg { width: 26px; }
   .smallCta { padding: 9px 12px; gap: 10px; font-size: 12px; }
-  .hero { padding: 24px 6% 0; grid-template-columns: 1fr; }
+  .hero { padding: 24px 6% 0; grid-template-columns: minmax(0, 1fr); }
+  .hero > *, .teamStrip > div, .teamButtons { min-width: 0; }
   .heroCopy { padding: 0; }
   .heroEntry { grid-row: 3; padding-bottom: 0; }
-  .heroCopy h1 { font-size: clamp(52px, 10vw, 78px); }
+  .heroCopy h1 { font-size: clamp(30px, 10.2vw, 78px); }
   .heroCopy h1 > span { margin-top: 10px; }
   .heroCopy > p:first-of-type { margin-top: 24px; font-size: 21px; }
   .heroEntry .heroDetail { max-width: 390px; }
@@ -168,7 +169,9 @@
   .heroWorld { grid-column: 1; grid-row: 2; margin: 5px -5% 0; }
   .sculpture { height: 480px; }
   .sceneLabel { top: 7%; left: 12%; }
-  .sceneBottom { left: 5%; right: 5%; }
+  .sceneBottom { left: 5%; right: 5%; flex-wrap: wrap; }
+  .sceneBottom > span { flex: 1 1 145px; }
+  .sceneBottom button { max-width: 100%; }
   .roleCard { position: static; margin: 12px 5% 0; width: auto; box-shadow: none; }
   .pointerHint { display: none; }
   .teamStrip { margin-top: 28px; padding: 24px 0; flex-direction: column; align-items: stretch; gap: 18px; }
@@ -176,11 +179,12 @@
   .teamStrip p br { display: none; }
   .teamStrip p strong::before { content: " "; }
   .teamButtons { display: flex; flex-wrap: wrap; gap: 7px; }
-  .teamButtons button { flex: 1 0 auto; justify-content: space-between; border: 1px solid #a5b297; padding: 10px; }
+  .teamButtons button { flex: 1 1 auto; max-width: 100%; justify-content: space-between; border: 1px solid #a5b297; padding: 10px; }
   .teamDetail { padding: 5px 6% 45px; }
   .teamDetail > p { display: none; }
-  .workflow { grid-template-columns: 1fr; padding: 64px 6%; gap: 42px; }
-  .workflowCopy h2, .principles h2, .closing h2 { font-size: clamp(38px, 7vw, 54px); }
+  .workflow { grid-template-columns: minmax(0, 1fr); padding: 64px 6%; gap: 42px; }
+  .workflow > *, .exampleArtifact > * { min-width: 0; }
+  .workflowCopy h2, .principles h2, .closing h2 { font-size: clamp(27px, 8.5vw, 54px); }
   .workflowCopy > p { max-width: 500px; }
   .workflowCopy ol { margin-top: 30px; }
   .example { width: 100%; max-width: 550px; justify-self: center; }
@@ -202,7 +206,6 @@
   .headerActions > a:first-child { font-size: 12px; }
   .smallCta { font-size: 12px; gap: 7px; padding: 8px 10px; }
   .smallCta svg { width: 14px; }
-  .heroCopy h1 { font-size: 59px; }
   .heroCopy h1 > span { font-size: .65em; }
   .heroCopy > p:first-of-type { font-size: 20px; }
   .heroEntry .heroDetail { font-size: 14px; }
@@ -212,7 +215,7 @@
   .sculpture { height: 360px; }
   .sceneLabel { top: 5%; left: 6%; }
   .sceneBottom { left: 2%; right: 2%; font-size: 10px; gap: 8px; }
-  .sceneBottom > span { max-width: 175px; font-size: 12px; line-height: 1.4; }
+  .sceneBottom > span { font-size: 12px; line-height: 1.4; }
   .sceneBottom button { font-size: 12px; }
   .roleCard { margin-left: 2%; margin-right: 2%; padding: 12px; }
   .roleCard strong { font-size: 15px; }
@@ -224,17 +227,17 @@
   .stepNav { padding: 16px 12px 0; gap: 3px; }
   .stepNav button { flex-direction: column; gap: 6px; font-size: 12px; padding: 8px 4px; }
   .exampleBody { padding: 24px 20px; min-height: 360px; }
-  .exampleBody h3 { font-size: 25px; }
+  .exampleBody h3 { font-size: clamp(20px, 5.5vw, 25px); }
   .exampleArtifact { gap: 10px 14px; }
   .exampleAction { padding: 18px 20px; }
-  .principles article { gap: 0 15px; }
+  .principles article { display: block; }
+  .principles article > span { margin-bottom: 12px; }
   .principles h3 { font-size: 18px; }
   .principles p { font-size: 14px; }
 }
 @media (max-width: 359px) {
   .header { flex-wrap: wrap; }
   .headerActions { justify-content: space-between; width: 100%; }
-  .heroCopy h1 { font-size: 50px; }
   .heroActions { align-items: flex-start; flex-direction: column; }
   .teamButtons { grid-template-columns: repeat(2, 1fr); }
   .sceneLabel { font-size: 12px; }
