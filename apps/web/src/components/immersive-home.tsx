@@ -102,12 +102,29 @@ function CompanySculpture({ active }: { active: number }) {
 
 function WorkflowExample() {
   const [step, setStep] = useState(0);
-  const current = EXAMPLE[step]!;
+  const [approved, setApproved] = useState(false);
+  const current = step === 3 && !approved ? {
+    heading: "A record, not an assumption.",
+    copy: "No decision has been made in this example. Review the proposed action before recording an approval.",
+    status: "No decision recorded",
+    action: "Review the approval",
+  } : EXAMPLE[step]!;
+  const advance = () => {
+    if (step === 2) {
+      setApproved(true);
+      setStep(3);
+    } else if (step === 3 && !approved) {
+      setStep(2);
+    } else if (step === 3) {
+      setApproved(false);
+      setStep(0);
+    } else setStep(step + 1);
+  };
   return <div className={s.example}>
     <div className={s.exampleTop}><span>Interactive example</span><span>No real actions</span></div>
     <div className={s.stepNav} role="group" aria-label="Explore the example workflow">{STEPS.map((label, index) => <button type="button" key={label} aria-pressed={step === index} onClick={() => setStep(index)}><span>{index + 1}</span>{label}</button>)}</div>
-    <div className={s.exampleBody} key={step} aria-live="polite" aria-atomic="true"><p className={s.exampleStatus}><span />{current.status}</p><h3>{current.heading}</h3><p>{current.copy}</p><div className={s.exampleArtifact}>{step === 0 ? <><span>Goal</span><strong>Explore a new market</strong><span>Boundary</span><strong>Ask before sending</strong></> : step === 1 ? <><span>Research</span><strong>Gather sources</strong><span>Outreach</span><strong>Prepare a draft</strong></> : step === 2 ? <><span>Proposed action</span><strong>Send outreach</strong><span>Policy</span><strong>Approval required</strong></> : <><span>Decision</span><strong>Example approved</strong><span>Evidence</span><strong>Kept with the work</strong></>}</div></div>
-    <button className={s.exampleAction} type="button" onClick={() => setStep((step + 1) % EXAMPLE.length)}>{current.action}<Icon.ArrowRight size={18} /></button>
+    <div className={s.exampleBody} key={step} aria-live="polite" aria-atomic="true"><p className={s.exampleStatus}><span />{current.status}</p><h3>{current.heading}</h3><p>{current.copy}</p><div className={s.exampleArtifact}>{step === 0 ? <><span>Goal</span><strong>Explore a new market</strong><span>Boundary</span><strong>Ask before sending</strong></> : step === 1 ? <><span>Research</span><strong>Gather sources</strong><span>Outreach</span><strong>Prepare a draft</strong></> : step === 2 ? <><span>Proposed action</span><strong>Send outreach</strong><span>Policy</span><strong>Approval required</strong></> : <><span>Decision</span><strong>{approved ? "Example approved" : "Not yet made"}</strong><span>Evidence</span><strong>{approved ? "Kept with the work" : "Awaiting your review"}</strong></>}</div></div>
+    <button className={s.exampleAction} type="button" onClick={advance}>{current.action}<Icon.ArrowRight size={18} /></button>
     <noscript><p>Enable JavaScript to step through this illustration. Real workflows follow the same delegate, plan, approve and inspect loop.</p></noscript>
   </div>;
 }
