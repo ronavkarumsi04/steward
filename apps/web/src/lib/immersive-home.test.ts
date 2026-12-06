@@ -7,16 +7,18 @@ describe("immersive homepage release boundary", () => {
     expect(immersiveHomeEnabled({ NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe(true);
   });
 
-  it("does not launch on production until explicitly enabled", () => {
-    expect(immersiveHomeEnabled({ VERCEL_ENV: "production", NODE_ENV: "development" })).toBe(false);
-    expect(immersiveHomeEnabled({ NODE_ENV: "production" })).toBe(false);
-    expect(immersiveHomeEnabled({})).toBe(false);
+  it("defaults the approved homepage on in production without an environment override", () => {
+    expect(immersiveHomeEnabled({ VERCEL_ENV: "production", NODE_ENV: "production" })).toBe(true);
+    expect(immersiveHomeEnabled({ NODE_ENV: "production" })).toBe(true);
+    expect(immersiveHomeEnabled({})).toBe(true);
     expect(immersiveHomeEnabled({ VERCEL_ENV: "production", STEWARD_IMMERSIVE_HOME: "true" })).toBe(true);
   });
 
   it("supports an explicit rollback and fails closed for unknown flag values", () => {
     for (const value of ["false", "", "quiet", "TRUE"]) {
-      expect(immersiveHomeEnabled({ VERCEL_ENV: "preview", STEWARD_IMMERSIVE_HOME: value })).toBe(false);
+      for (const VERCEL_ENV of ["preview", "production"]) {
+        expect(immersiveHomeEnabled({ VERCEL_ENV, STEWARD_IMMERSIVE_HOME: value })).toBe(false);
+      }
     }
   });
 });

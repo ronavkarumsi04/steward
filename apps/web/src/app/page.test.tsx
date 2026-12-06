@@ -96,10 +96,10 @@ describe("landing story handoff", () => {
   });
 });
 
-describe("integrated homepage preview", () => {
+describe("integrated homepage release", () => {
   it.each([false, true, null])("always offers waitlist and sign-in, never public signup (%s)", async (signupOpen) => {
     vi.stubEnv("STEWARD_IMMERSIVE_HOME", undefined);
-    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_ENV", "production");
     getAuthConfig.mockResolvedValue(signupOpen === null ? null : { signupOpen });
     const html = renderToStaticMarkup(await Landing());
     expect(html).toContain('id="hero-title"');
