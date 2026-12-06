@@ -236,6 +236,8 @@
   .principles p { font-size: 14px; }
 }
 @media (max-width: 359px) {
+  .exampleArtifact { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .exampleArtifact strong { text-align: left; margin-bottom: 6px; }
   .header { flex-wrap: wrap; }
   .headerActions { justify-content: space-between; width: 100%; }
   .heroActions { align-items: flex-start; flex-direction: column; }
