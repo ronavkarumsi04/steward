@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { immersiveHomeEnabled } from "./immersive-home";
+
+describe("immersive homepage release boundary", () => {
+  it("is the homepage in development and preview, without a query opt-in", () => {
+    expect(immersiveHomeEnabled({ NODE_ENV: "development" })).toBe(true);
+    expect(immersiveHomeEnabled({ NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe(true);
+  });
+
+  it("does not launch on production until explicitly enabled", () => {
+    expect(immersiveHomeEnabled({ VERCEL_ENV: "production", NODE_ENV: "development" })).toBe(false);
+    expect(immersiveHomeEnabled({ NODE_ENV: "production" })).toBe(false);
+    expect(immersiveHomeEnabled({})).toBe(false);
+    expect(immersiveHomeEnabled({ VERCEL_ENV: "production", STEWARD_IMMERSIVE_HOME: "true" })).toBe(true);
+  });
+
+  it("supports an explicit rollback and fails closed for unknown flag values", () => {
+    for (const value of ["false", "", "quiet", "TRUE"]) {
+      expect(immersiveHomeEnabled({ VERCEL_ENV: "preview", STEWARD_IMMERSIVE_HOME: value })).toBe(false);
+    }
+  });
+});

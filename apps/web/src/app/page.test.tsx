@@ -9,6 +9,7 @@ vi.mock("@/lib/server", () => ({ getMeOptional, getAuthConfig }));
 vi.mock("next/navigation", () => ({ redirect }));
 
 beforeEach(() => {
+  vi.stubEnv("STEWARD_IMMERSIVE_HOME", "false");
   getMeOptional.mockResolvedValue({ user: null });
   getAuthConfig.mockResolvedValue({ signupOpen: false });
 });
@@ -51,7 +52,7 @@ describe("landing story handoff", () => {
     vi.stubEnv("STEWARD_PUBLIC_DESIGN", undefined);
     const home = renderToStaticMarkup(await Landing());
     expect(home).toContain("public-family quiet-site");
-    expect(home).toContain('href="/?experience=story"');
+    expect(home).not.toContain('href="/?experience=story"');
     expect(home).not.toContain("Story chapters");
     expect(home).not.toContain("<canvas");
 
@@ -92,5 +93,25 @@ describe("landing story handoff", () => {
     getMeOptional.mockResolvedValue({ user: { id: "existing-user" } });
     await expect(Landing()).rejects.toThrow("redirect");
     expect(redirect).toHaveBeenCalledWith("/app");
+  });
+});
+
+describe("integrated homepage preview", () => {
+  it.each([false, true, null])("always offers waitlist and sign-in, never public signup (%s)", async (signupOpen) => {
+    vi.stubEnv("STEWARD_IMMERSIVE_HOME", undefined);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    getAuthConfig.mockResolvedValue(signupOpen === null ? null : { signupOpen });
+    const html = renderToStaticMarkup(await Landing());
+    expect(html).toContain('id="hero-title"');
+    expect(html).toContain('data-scene-state="loading"');
+    expect(html).toContain("Explore your agent team");
+    expect(html).toContain("Interactive example");
+    expect(html).toContain("No real actions");
+    expect(html).toContain('href="/pilot/waitlist"');
+    expect(html).toContain('href="/login"');
+    expect(html).not.toContain('href="/register"');
+    expect(html).not.toContain("experience=story");
+    expect(html).not.toContain("Explore the 3D story");
+    expect(html).not.toContain("checkout");
   });
 });
