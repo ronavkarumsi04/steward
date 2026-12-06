@@ -35,6 +35,16 @@ const SHARED_COMPOSE = `services:
   api:
     environment: *shared
 `;
+const OWN_LINE_ANCHOR = SHARED_COMPOSE.replace("environment: &shared", "environment:\n      &shared");
+const OWN_LINE_SERVICE_ANCHOR = `services:
+  web:
+    &shared
+    environment:
+      PORT: "3000"
+  api:
+    <<: *shared
+`;
+const withFlag = (content) => content.replace('      PORT: "3000"\n', `${HOME_FLAG}      PORT: "3000"\n`);
 const composeFile = (content) => `M 100644 inline docker-compose.yml\ndata ${Buffer.byteLength(content)}\n${content}`;
 git(["init", "--quiet"]);
 git(["fast-import", "--quiet"], [
@@ -56,6 +66,10 @@ git(["fast-import", "--quiet"], [
   ["shared-home-flag", "shared-compose", composeFile(SHARED_COMPOSE.replace('      PORT: "3000"\n', `${HOME_FLAG}      PORT: "3000"\n`))],
   ["extension-compose", "web", composeFile(`x-config:\n${COMPOSE.replace("services:\n", "")}services: {}\n`)],
   ["extension-home-flag", "extension-compose", composeFile(`x-config:\n${HOME_COMPOSE.replace("services:\n", "")}services: {}\n`)],
+  ["own-line-anchor", "web", composeFile(OWN_LINE_ANCHOR)],
+  ["own-line-anchor-flag", "own-line-anchor", composeFile(withFlag(OWN_LINE_ANCHOR))],
+  ["own-line-service-anchor", "web", composeFile(OWN_LINE_SERVICE_ANCHOR)],
+  ["own-line-service-anchor-flag", "own-line-service-anchor", composeFile(withFlag(OWN_LINE_SERVICE_ANCHOR))],
 ].map(([name, parent, command]) => `commit refs/heads/${name}\ncommitter Steward Test <test@example.com> 1 +0000\ndata 0\n${parent ? `from refs/heads/${parent}\n` : ""}${command}\n\n`).join(""));
 const sha = (ref) => git(["rev-parse", `refs/heads/${ref}`]);
 const SHORT_API = sha("api").slice(0, 7);
@@ -165,6 +179,16 @@ test("an existing shared environment or a mapping outside services is not exempt
     const commit = sha(base).slice(0, 7);
     const result = await check({ expected, web: { commit: expected }, api: { ok: true, db: "ok", commit }, readiness: { ...READY, commit } });
     assert.equal(result.code, 1, result.stdout);
+    assert.match(result.stdout, /FAIL.*API commit .* differs/);
+  }
+});
+
+test("standalone YAML node properties cannot hide inherited backend environment drift", async () => {
+  for (const base of ["own-line-anchor", "own-line-service-anchor"]) {
+    const expected = sha(`${base}-flag`);
+    const commit = sha(base).slice(0, 7);
+    const result = await check({ expected, web: { commit: expected }, api: { ok: true, db: "ok", commit }, readiness: { ...READY, commit } });
+    assert.equal(result.code, 1, `${base}: ${result.stdout}`);
     assert.match(result.stdout, /FAIL.*API commit .* differs/);
   }
 });

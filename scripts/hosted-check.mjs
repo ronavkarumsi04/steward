@@ -70,11 +70,15 @@ const nonBackend = (file, actual, expected) => nonBuild(file) || file.startsWith
 /** Compose remains a backend input. Ignore only the exact, unanchored homepage runtime setting under
  * services.web.environment; every other byte (including shared anchors and API/worker settings) counts. */
 function webRollbackCompose(ref) {
+  const contents = git("show", `${ref}:docker-compose.yml`);
+  // Standalone YAML anchors/tags can attach to a surrounding mapping and share it with the backend.
+  // Leave unfamiliar node-property syntax entirely unchanged rather than trying to resolve aliases.
+  if (/^[ \t]*(?:[!&][^ \t#\r\n]+[ \t]*)+(?:#.*)?\r?$/m.test(contents)) return contents;
   let services = false;
   let web = false;
   let environment = false;
   let removed = false;
-  return git("show", `${ref}:docker-compose.yml`).split("\n").filter((line) => {
+  return contents.split("\n").filter((line) => {
     if (/^[^\s#]/.test(line)) {
       services = line === "services:";
       web = false;
