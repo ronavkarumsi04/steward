@@ -103,6 +103,8 @@ describe("integrated homepage preview", () => {
     getAuthConfig.mockResolvedValue(signupOpen === null ? null : { signupOpen });
     const html = renderToStaticMarkup(await Landing());
     expect(html).toContain('id="hero-title"');
+    expect(html).toContain('id="how"');
+    expect(html).toContain('id="workspace"');
     expect(html).toContain('data-scene-state="loading"');
     expect(html).toContain("Explore your agent team");
     expect(html).toContain("Interactive example");
