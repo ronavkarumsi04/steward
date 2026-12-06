@@ -45,6 +45,8 @@ const OWN_LINE_SERVICE_ANCHOR = `services:
     <<: *shared
 `;
 const withFlag = (content) => content.replace('      PORT: "3000"\n', `${HOME_FLAG}      PORT: "3000"\n`);
+const COMMENTED_COMPOSE = COMPOSE.replace("  web:\n", "  web:\n  # service comment\n")
+  .replace('    environment:\n      PORT: "3000"', '    environment:\n    # property comment\n      PORT: "3000"');
 const composeFile = (content) => `M 100644 inline docker-compose.yml\ndata ${Buffer.byteLength(content)}\n${content}`;
 git(["init", "--quiet"]);
 git(["fast-import", "--quiet"], [
@@ -70,6 +72,8 @@ git(["fast-import", "--quiet"], [
   ["own-line-anchor-flag", "own-line-anchor", composeFile(withFlag(OWN_LINE_ANCHOR))],
   ["own-line-service-anchor", "web", composeFile(OWN_LINE_SERVICE_ANCHOR)],
   ["own-line-service-anchor-flag", "own-line-service-anchor", composeFile(withFlag(OWN_LINE_SERVICE_ANCHOR))],
+  ["commented-compose", "web", composeFile(COMMENTED_COMPOSE)],
+  ["commented-home-flag", "commented-compose", composeFile(withFlag(COMMENTED_COMPOSE))],
 ].map(([name, parent, command]) => `commit refs/heads/${name}\ncommitter Steward Test <test@example.com> 1 +0000\ndata 0\n${parent ? `from refs/heads/${parent}\n` : ""}${command}\n\n`).join(""));
 const sha = (ref) => git(["rev-parse", `refs/heads/${ref}`]);
 const SHORT_API = sha("api").slice(0, 7);
@@ -191,6 +195,14 @@ test("standalone YAML node properties cannot hide inherited backend environment 
     assert.equal(result.code, 1, `${base}: ${result.stdout}`);
     assert.match(result.stdout, /FAIL.*API commit .* differs/);
   }
+});
+
+test("unchanged comments do not reset the web environment location", async () => {
+  const expected = sha("commented-home-flag");
+  const commit = sha("commented-compose").slice(0, 7);
+  const result = await check({ expected, web: { commit: expected }, api: { ok: true, db: "ok", commit }, readiness: { ...READY, commit } });
+  assert.equal(result.code, 0, result.stdout);
+  assert.match(result.stdout, /API commit .* compatible/);
 });
 
 test("a split release cannot hide unknown, unavailable or unapproved API identity", async () => {

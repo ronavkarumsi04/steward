@@ -79,6 +79,7 @@ function webRollbackCompose(ref) {
   let environment = false;
   let removed = false;
   return contents.split("\n").filter((line) => {
+    if (/^\s*#/.test(line)) return true;
     if (/^[^\s#]/.test(line)) {
       services = line === "services:";
       web = false;
