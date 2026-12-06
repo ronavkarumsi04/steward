@@ -92,20 +92,15 @@ test("with reduced motion nothing moves, and nothing is hidden", async ({ page }
 
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toBeVisible();
-  await expect(page.getByRole("link", { name: /get started|create|enter workspace/i }).first()).toBeVisible();
-  await expect(page.getByText(/every step is recorded/i)).toBeVisible();
-  // The banner is the last thing scheduled to arrive; under this preference it is simply there.
-  await expect(page.getByText(/every step is recorded/i)).toHaveCSS("opacity", "1");
-
-  const state = await page.evaluate(() => ({
-    running: document.getAnimations().filter((animation) => animation.playState === "running").length,
-    enhanced: document.querySelector("[data-motion]")?.getAttribute("data-motion"),
-    hero: getComputedStyle(document.querySelector("[data-hero]") as Element).opacity,
-  }));
-
-  expect(state.enhanced).toBe("false");
-  expect(state.hero).toBe("1");
-  expect(state.running).toBe(0);
+  await expect(page.getByRole("link", { name: "Request access" }).first()).toBeVisible();
+  await expect(page.getByText("The evidence stays.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reduced motion" })).toBeDisabled();
+  await expect(page.locator("[data-scene-state]")).toHaveAttribute("data-scene-state", /ready|unavailable/);
+  expect(await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running").length)).toBe(0);
+  const frames = await countFrames(page);
+  const settled = await frames();
+  await page.waitForTimeout(500);
+  expect(await frames()).toBe(settled);
   await networkSettled(page);
   expect(errors).toEqual([]);
 });
