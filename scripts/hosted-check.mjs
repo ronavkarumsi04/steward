@@ -64,7 +64,35 @@ function resolveCommit(rev) {
 
 const nonBuild = (file) => /^(docs|\.github|scripts)\//.test(file) || /^[^/]+\.md$/.test(file);
 // The API and worker build their workspace dependency graphs, not the web app.
-const nonBackend = (file) => nonBuild(file) || file.startsWith("apps/web/") || file === "infra/docker/web.Dockerfile";
+const nonBackend = (file, actual, expected) => nonBuild(file) || file.startsWith("apps/web/") || file === "infra/docker/web.Dockerfile"
+  || (file === "docker-compose.yml" && webRollbackCompose(actual) === webRollbackCompose(expected));
+
+/** Compose remains a backend input. Ignore only the exact, unanchored homepage runtime setting under
+ * services.web.environment; every other byte (including shared anchors and API/worker settings) counts. */
+function webRollbackCompose(ref) {
+  let services = false;
+  let web = false;
+  let environment = false;
+  let removed = false;
+  return git("show", `${ref}:docker-compose.yml`).split("\n").filter((line) => {
+    if (/^[^\s#]/.test(line)) {
+      services = line === "services:";
+      web = false;
+      environment = false;
+    } else if (services && /^ {2}\S/.test(line)) {
+      web = line === "  web:";
+      environment = false;
+    } else if (web && /^ {4}\S/.test(line)) {
+      environment = line === "    environment:";
+    }
+    if (services && web && environment && !removed
+      && line === "      STEWARD_IMMERSIVE_HOME: ${STEWARD_IMMERSIVE_HOME-true}") {
+      removed = true;
+      return false;
+    }
+    return true;
+  }).join("\n");
+}
 
 function checkRelease(label, reported, expected, irrelevant, verdict, pin = null) {
   if (!isSha(reported)) {
@@ -89,7 +117,7 @@ function checkRelease(label, reported, expected, irrelevant, verdict, pin = null
       git("merge-base", "--is-ancestor", actual, expected);
       // A rename out of a backend-owned path must still count as a deletion there.
       const changes = git("diff", "--no-renames", "--name-only", "-z", actual, expected, "--")
-        .split("\0").filter((file) => file && !irrelevant(file));
+        .split("\0").filter((file) => file && !irrelevant(file, actual, expected));
       if (changes.length) {
         bad(`${label} ${short(actual)} differs from ${short(expected)} in build inputs`, changes.slice(0, 4).join(", "));
         return;

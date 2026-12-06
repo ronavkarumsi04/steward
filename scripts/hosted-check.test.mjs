@@ -13,14 +13,49 @@ const exec = promisify(execFile);
 const cwd = mkdtempSync(join(tmpdir(), "steward-hosted-check-"));
 after(() => rmSync(cwd, { recursive: true, force: true }));
 const git = (args, input) => execFileSync("git", args, { cwd, input, encoding: "utf8" }).trim();
+const HOME_FLAG = "      STEWARD_IMMERSIVE_HOME: ${STEWARD_IMMERSIVE_HOME-true}\n";
+const COMPOSE = `services:
+  api:
+    environment:
+      PORT: "4000"
+  worker:
+    image: worker:current
+  web:
+    environment:
+      PORT: "3000"
+    image: web:current
+volumes:
+  artifacts:
+`;
+const HOME_COMPOSE = COMPOSE.replace('      PORT: "3000"\n', `${HOME_FLAG}      PORT: "3000"\n`);
+const SHARED_COMPOSE = `services:
+  web:
+    environment: &shared
+      PORT: "3000"
+  api:
+    environment: *shared
+`;
+const composeFile = (content) => `M 100644 inline docker-compose.yml\ndata ${Buffer.byteLength(content)}\n${content}`;
 git(["init", "--quiet"]);
 git(["fast-import", "--quiet"], [
-  ["api", null, "M 100644 inline apps/api/src/app.ts\ndata 3\napi"],
+  ["api", null, `M 100644 inline apps/api/src/app.ts\ndata 3\napi\n${composeFile(COMPOSE)}`],
   ["web", "api", "M 100644 inline apps/web/src/app/page.tsx\ndata 3\nweb"],
   ["docs", "web", "M 100644 inline docs/DEPLOY.md\ndata 4\ndocs"],
   ["backend", "web", "M 100644 inline packages/core/src/main.ts\ndata 4\ncore"],
   ["config", "web", "M 100644 inline pnpm-lock.yaml\ndata 4\nlock"],
   ["move", "web", "R apps/api/src/app.ts apps/web/src/app/moved.ts"],
+  ["home-compose", "web", composeFile(HOME_COMPOSE)],
+  ["api-compose", "web", composeFile(HOME_COMPOSE.replace('PORT: "4000"', 'PORT: "4001"'))],
+  ["worker-compose", "web", composeFile(HOME_COMPOSE.replace("worker:current", "worker:new"))],
+  ["volume-compose", "web", composeFile(`${HOME_COMPOSE}  new-volume:\n`)],
+  ["other-web-compose", "web", composeFile(HOME_COMPOSE.replace("web:current", "web:new"))],
+  ["api-home-flag", "web", composeFile(COMPOSE.replace('      PORT: "4000"\n', `${HOME_FLAG}      PORT: "4000"\n`))],
+  ["anchored-home-flag", "web", composeFile(HOME_COMPOSE.replace("    environment:\n      STEWARD", "    environment: &shared\n      STEWARD"))],
+  ["duplicate-home-flag", "web", composeFile(HOME_COMPOSE.replace(HOME_FLAG, HOME_FLAG.repeat(2)))],
+  ["shared-compose", "web", composeFile(SHARED_COMPOSE)],
+  ["shared-home-flag", "shared-compose", composeFile(SHARED_COMPOSE.replace('      PORT: "3000"\n', `${HOME_FLAG}      PORT: "3000"\n`))],
+  ["extension-compose", "web", composeFile(`x-config:\n${COMPOSE.replace("services:\n", "")}services: {}\n`)],
+  ["extension-home-flag", "extension-compose", composeFile(`x-config:\n${HOME_COMPOSE.replace("services:\n", "")}services: {}\n`)],
 ].map(([name, parent, command]) => `commit refs/heads/${name}\ncommitter Steward Test <test@example.com> 1 +0000\ndata 0\n${parent ? `from refs/heads/${parent}\n` : ""}${command}\n\n`).join(""));
 const sha = (ref) => git(["rev-parse", `refs/heads/${ref}`]);
 const SHORT_API = sha("api").slice(0, 7);
@@ -99,6 +134,36 @@ test("a shared package change, root build input or backend file moved into web n
   for (const ref of ["backend", "config", "move"]) {
     const expected = sha(ref);
     const result = await check({ expected, web: { commit: expected } });
+    assert.equal(result.code, 1, result.stdout);
+    assert.match(result.stdout, /FAIL.*API commit .* differs/);
+  }
+});
+
+test("the web-only homepage rollback flag does not require deploying an unchanged API", async () => {
+  const expected = sha("home-compose");
+  const result = await check({ expected, web: { commit: expected }, expectedApi: sha("api") });
+  assert.equal(result.code, 0, result.stdout);
+  assert.match(result.stdout, /API commit .* compatible/);
+});
+
+test("the homepage flag cannot hide other Compose drift or affect an approved API pin", async () => {
+  for (const ref of ["api-compose", "worker-compose", "volume-compose", "other-web-compose", "api-home-flag", "anchored-home-flag", "duplicate-home-flag"]) {
+    const expected = sha(ref);
+    const result = await check({ expected, web: { commit: expected } });
+    assert.equal(result.code, 1, `${ref}: ${result.stdout}`);
+    assert.match(result.stdout, /FAIL.*API commit .* differs/);
+  }
+  const expected = sha("home-compose");
+  const result = await check({ expected, web: { commit: expected }, expectedApi: WEB });
+  assert.equal(result.code, 1, result.stdout);
+  assert.match(result.stdout, /FAIL.*approved API commit/);
+});
+
+test("an existing shared environment or a mapping outside services is not exempt", async () => {
+  for (const [base, ref] of [["shared-compose", "shared-home-flag"], ["extension-compose", "extension-home-flag"]]) {
+    const expected = sha(ref);
+    const commit = sha(base).slice(0, 7);
+    const result = await check({ expected, web: { commit: expected }, api: { ok: true, db: "ok", commit }, readiness: { ...READY, commit } });
     assert.equal(result.code, 1, result.stdout);
     assert.match(result.stdout, /FAIL.*API commit .* differs/);
   }
